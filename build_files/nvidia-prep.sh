@@ -64,19 +64,50 @@ trap - EXIT
 # when evaluating which unrelated base-image updates can safely be ignored.
 identity_dir=/usr/share/atomic-hat/build-artifacts/nvidia-identity
 install -d -m 0755 "${identity_dir}"
+# Explicit roots include tools invoked by the kernel build scripts, even
+# when their use is not expressed by the NVIDIA package's RPM requirements.
+identity_packages=(
+    kernel-devel kernel-devel-matched gcc make elfutils-libelf-devel
+    rpm-build redhat-rpm-config akmods kmodtool pciutils dwarves
+    util-linux openssl mokutil akmod-nvidia xorg-x11-drv-nvidia
+    xorg-x11-drv-nvidia-kmodsrc xorg-x11-drv-nvidia-cuda
+    xorg-x11-drv-nvidia-power binutils rpm bash perl-interpreter
+)
+
+# Verify roots before redirecting output so a missing package is visible.
+for pkg in "${identity_packages[@]}"; do
+    if ! rpm -q "${pkg}" >/dev/null; then
+        echo "ERROR: NVIDIA fingerprint root not installed: ${pkg}" >&2
+        exit 1
+    fi
+done
+
+# Walk declared hard dependencies using only the installed RPM database.
+# Include roots explicitly because providers-of can omit the original roots.
+# This may overestimate dependencies and cannot discover every implicit
+# build input; the resulting fingerprint remains diagnostic.
 {
-    printf 'schema=2\nfedora=%s\narchitecture=%s\nkernel=%s\n' \
+    rpm -q --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
+        "${identity_packages[@]}"
+    echo "Querying recursive installed NVIDIA build dependencies" >&2
+    dnf5 repoquery --installed --providers-of=requires --recursive \
+        --queryformat '%{name}-%{epoch}:%{version}-%{release}.%{arch}\n' \
+        "${identity_packages[@]}"
+} | LC_ALL=C sort -u > "${identity_dir}/build-dependencies.txt"
+test -s "${identity_dir}/build-dependencies.txt"
+echo 'NVIDIA declared build dependencies (diagnostic only):'
+cat "${identity_dir}/build-dependencies.txt"
+{
+    printf 'schema=3\nfedora=%s\narchitecture=%s\nkernel=%s\n' \
         "${fedora_version}" "${architecture}" "${kernel}"
     printf 'certificate-sha256='
     sha256sum /run/secrets/module_signing_cert | cut -d ' ' -f 1
     printf 'nvidia-source-sha256='
     sha256sum /usr/src/akmods/nvidia-kmod.latest | cut -d ' ' -f 1
     rpm -q --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
-        kernel-devel kernel-devel-matched gcc make elfutils-libelf-devel \
-        rpm-build redhat-rpm-config akmods kmodtool pciutils dwarves \
-        util-linux openssl mokutil akmod-nvidia xorg-x11-drv-nvidia \
-        xorg-x11-drv-nvidia-kmodsrc xorg-x11-drv-nvidia-cuda \
-        xorg-x11-drv-nvidia-power | LC_ALL=C sort
+        "${identity_packages[@]}" | LC_ALL=C sort -u
+    printf 'dependency-inventory-sha256='
+    sha256sum "${identity_dir}/build-dependencies.txt" | cut -d ' ' -f 1
     (
         cd /ctx
         sha256sum nvidia-prep.sh build.sh
