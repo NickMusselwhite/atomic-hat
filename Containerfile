@@ -4,7 +4,7 @@ COPY build_files /
 COPY system_files /system_files
 
 # Base Image
-FROM quay.io/fedora/fedora-kinoite:45 AS nvidia-builder
+FROM quay.io/fedora/fedora-kinoite:45 AS nvidia-prep
 ## Other possible base images include:
 # FROM ghcr.io/ublue-os/bazzite:testing
 # FROM ghcr.io/ublue-os/aurora:stable
@@ -30,17 +30,24 @@ FROM quay.io/fedora/fedora-kinoite:45 AS nvidia-builder
 # Allow third-party RPMs such as 1Password to install into /opt.
 RUN if [ -L /opt ]; then rm /opt; fi && mkdir -p /opt
 
-### MODIFICATIONS
-## make modifications desired in your image and install packages by modifying the build.sh script
-## the following RUN directive does all the things required to run "build.sh" as recommended.
+# Resolve NVIDIA dependencies and record the build identity without the
+# private release signing key. The public certificate is needed for its hash.
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=secret,id=module_signing_cert \
+    --mount=type=cache,dst=/var/cache \
+    --mount=type=cache,dst=/var/log \
+    --mount=type=tmpfs,dst=/tmp \
+    bash /ctx/nvidia-prep.sh
 
+# Compile and sign using the exact prepared package environment.
+FROM nvidia-prep AS nvidia-builder
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=secret,id=module_signing_key \
     --mount=type=secret,id=module_signing_cert \
     --mount=type=cache,dst=/var/cache \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
-    /ctx/build.sh
+    bash /ctx/build.sh
 
 ### LINTING
 ## Verify final image and contents are correct.
