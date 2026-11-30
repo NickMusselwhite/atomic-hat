@@ -53,6 +53,13 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 ## Verify final image and contents are correct.
 RUN bootc container lint
 
+# Default artifact source for direct/local builds. CI overrides this named
+# stage with an explicit local build context exported from its fresh builder.
+FROM scratch AS nvidia-artifact
+COPY --from=nvidia-builder /usr/share/atomic-hat/build-artifacts/nvidia/ /rpms/
+COPY --from=nvidia-builder /etc/pki/akmods/certs/public_key.der /public_key.der
+COPY --from=nvidia-builder /usr/share/atomic-hat/build-artifacts/nvidia-identity/cache-key.txt /cache-key.txt
+
 # Build the clean runtime separately from NVIDIA compilation.
 # Use a fresh Kinoite base so NVIDIA cannot rely on the builder's toolchain.
 FROM quay.io/fedora/fedora-kinoite:45 AS runtime-test
@@ -61,7 +68,7 @@ FROM quay.io/fedora/fedora-kinoite:45 AS runtime-test
 # build-stage mount instead of COPY. DNF can install it, but the original RPM
 # archive never enters a runtime image layer (or the final OCI image).
 # Its kernel-uname-r requirement must match this clean Kinoite base.
-RUN --mount=type=bind,from=nvidia-builder,source=/usr/share/atomic-hat/build-artifacts/nvidia,target=/run/atomic-hat-nvidia-rpms,ro \
+RUN --mount=type=bind,from=nvidia-artifact,source=/rpms,target=/run/atomic-hat-nvidia-rpms,ro \
     --mount=type=cache,dst=/var/cache \
     dnf5 install -y \
       https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-45.noarch.rpm \
@@ -77,7 +84,7 @@ RUN --mount=type=bind,from=nvidia-builder,source=/usr/share/atomic-hat/build-art
 # it cannot drift from the module signer if a builder layer is cached.
 # Keep it under image-managed /usr so it survives bootc deployment updates.
 # No NVIDIA signing private key is copied into the runtime.
-COPY --from=nvidia-builder /etc/pki/akmods/certs/public_key.der /usr/share/atomic-hat/certs/nvidia-module-signing.der
+COPY --from=nvidia-artifact /public_key.der /usr/share/atomic-hat/certs/nvidia-module-signing.der
 
 # Confirm that NVIDIA installed and the compilation toolchain did not.
 # Check absent packages individually: rpm -q with multiple arguments returns
