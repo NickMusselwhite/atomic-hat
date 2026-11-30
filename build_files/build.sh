@@ -6,7 +6,11 @@ test -s /run/secrets/module_signing_key
 test -s /run/secrets/module_signing_cert
 
 # Select the open NVIDIA module independently of the CI runner's hardware.
-cp -avf /ctx/system_files/. /
+# Only the RPM macro is needed here. Desktop repositories and runtime
+# configuration are installed independently by runtime-apps.sh.
+install -D -m 0644 \
+    /ctx/system_files/etc/rpm/macros.nvidia-open \
+    /etc/rpm/macros.nvidia-open
 
 fedora_version="$(rpm -E %fedora)"
 architecture="$(rpm -E '%{_arch}')"
@@ -77,7 +81,7 @@ install -d -m 0755 "${identity_dir}"
     (
         cd /ctx
         sha256sum build.sh
-        find system_files -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+        sha256sum system_files/etc/rpm/macros.nvidia-open
     )
 } > "${identity_dir}/candidate.txt"
 rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
