@@ -71,8 +71,16 @@ identity_packages=(
     rpm-build redhat-rpm-config akmods kmodtool pciutils dwarves
     util-linux openssl mokutil akmod-nvidia xorg-x11-drv-nvidia
     xorg-x11-drv-nvidia-kmodsrc xorg-x11-drv-nvidia-cuda
-    xorg-x11-drv-nvidia-power binutils rpm bash perl
+    xorg-x11-drv-nvidia-power binutils rpm bash perl-interpreter
 )
+
+# Verify roots before redirecting output so a missing package is visible.
+for pkg in "${identity_packages[@]}"; do
+    if ! rpm -q "${pkg}" >/dev/null; then
+        echo "ERROR: NVIDIA fingerprint root not installed: ${pkg}" >&2
+        exit 1
+    fi
+done
 
 # Walk declared hard dependencies using only the installed RPM database.
 # Include roots explicitly because providers-of can omit the original roots.
@@ -81,6 +89,7 @@ identity_packages=(
 {
     rpm -q --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
         "${identity_packages[@]}"
+    echo "Querying recursive installed NVIDIA build dependencies" >&2
     dnf5 repoquery --installed --providers-of=requires --recursive \
         --queryformat '%{name}-%{epoch}:%{version}-%{release}.%{arch}\n' \
         "${identity_packages[@]}"
