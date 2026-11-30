@@ -74,10 +74,24 @@ install -m 0644 "${module_rpms[@]}" "${artifact_dir}/"
 echo "Preserved signed NVIDIA RPMs in ${artifact_dir}"
 
 dnf5 install -y "${module_rpms[@]}"
+# Check whether installing the built RPM introduces userspace packages.
+for pkg in xorg-x11-drv-nvidia xorg-x11-drv-nvidia-libs \
+           xorg-x11-drv-nvidia-cuda xorg-x11-drv-nvidia-cuda-libs \
+           xorg-x11-drv-nvidia-power; do
+    if rpm -q "${pkg}"; then
+        echo "NOTE: ${pkg} present after kmod installation"
+    else
+        echo "PASS: ${pkg} absent after kmod installation"
+    fi
+done
 depmod -a "${kernel}"
 
-# Verify every runtime module matches the kernel and user-space driver.
-driver_version="$(rpm -q xorg-x11-drv-nvidia --qf '%{VERSION}')"
+# Verify every module matches the prepared source and target kernel.
+# Final-image validation independently checks the actual userspace driver.
+driver_version="$(rpm -q akmod-nvidia --qf '%{VERSION}')"
+if rpm -q xorg-x11-drv-nvidia >/dev/null; then
+    test "$(rpm -q xorg-x11-drv-nvidia --qf '%{VERSION}')" = "${driver_version}"
+fi
 for module in nvidia nvidia_modeset nvidia_drm nvidia_uvm; do
     test "$(modinfo -k "${kernel}" -F version "${module}")" = "${driver_version}"
     [[ "$(modinfo -k "${kernel}" -F vermagic "${module}")" == "${kernel} "* ]]

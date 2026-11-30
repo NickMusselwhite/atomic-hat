@@ -50,14 +50,15 @@ trap restore_akmods_hook EXIT
 printf '#!/bin/sh\nexit 0\n' > "${akmods_hook}"
 chmod 0755 "${akmods_hook}"
 dnf5 install -y --exclude='kernel*' --setopt=install_weak_deps=False \
-    akmod-nvidia \
-    xorg-x11-drv-nvidia
+    akmod-nvidia
 restore_akmods_hook
 trap - EXIT
 
 # Runtime-only packages should not be explicitly installed here. Report if
 # RPM Fusion still pulls them in as hard dependencies.
-for pkg in xorg-x11-drv-nvidia-cuda xorg-x11-drv-nvidia-power; do
+for pkg in xorg-x11-drv-nvidia xorg-x11-drv-nvidia-libs \
+           xorg-x11-drv-nvidia-cuda xorg-x11-drv-nvidia-cuda-libs \
+           xorg-x11-drv-nvidia-power; do
     if rpm -q "${pkg}"; then
         echo "NOTE: ${pkg} remains a resolved builder dependency"
     else
@@ -77,7 +78,7 @@ install -d -m 0755 "${identity_dir}"
 identity_packages=(
     kernel-devel kernel-devel-matched gcc make elfutils-libelf-devel
     rpm-build redhat-rpm-config akmods kmodtool pciutils dwarves
-    util-linux openssl mokutil akmod-nvidia xorg-x11-drv-nvidia
+    util-linux openssl mokutil akmod-nvidia
     xorg-x11-drv-nvidia-kmodsrc binutils rpm bash perl-interpreter
 )
 
@@ -105,7 +106,7 @@ test -s "${identity_dir}/build-dependencies.txt"
 echo 'NVIDIA declared build dependencies (diagnostic only):'
 cat "${identity_dir}/build-dependencies.txt"
 {
-    printf 'schema=4\nfedora=%s\narchitecture=%s\nkernel=%s\n' \
+    printf 'schema=5\nfedora=%s\narchitecture=%s\nkernel=%s\n' \
         "${fedora_version}" "${architecture}" "${kernel}"
     printf 'certificate-sha256='
     sha256sum /run/secrets/module_signing_cert | cut -d ' ' -f 1
