@@ -54,6 +54,38 @@ dnf5 install -y --exclude='kernel*' --setopt=install_weak_deps=False \
 restore_akmods_hook
 trap - EXIT
 
+# Record candidate cache inputs from the actual resolved builder, not from
+# repository availability alone. This is diagnostic only: do not use this
+# fingerprint to restore an RPM until the dependency closure is established.
+# Keep the full installed-package inventory hash as a conservative comparison
+# when evaluating which unrelated base-image updates can safely be ignored.
+identity_dir=/usr/share/atomic-hat/build-artifacts/nvidia-identity
+install -d -m 0755 "${identity_dir}"
+{
+    printf 'schema=1\nfedora=%s\narchitecture=%s\nkernel=%s\n' \
+        "${fedora_version}" "${architecture}" "${kernel}"
+    printf 'certificate-sha256='
+    sha256sum /run/secrets/module_signing_cert | cut -d ' ' -f 1
+    printf 'nvidia-source-sha256='
+    sha256sum /usr/src/akmods/nvidia-kmod.latest | cut -d ' ' -f 1
+    rpm -q --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
+        kernel-devel kernel-devel-matched gcc make elfutils-libelf-devel \
+        rpm-build redhat-rpm-config akmods kmodtool pciutils dwarves \
+        util-linux openssl mokutil akmod-nvidia xorg-x11-drv-nvidia \
+        xorg-x11-drv-nvidia-kmodsrc xorg-x11-drv-nvidia-cuda \
+        xorg-x11-drv-nvidia-power | LC_ALL=C sort
+    (
+        cd /ctx
+        sha256sum build.sh
+        find system_files -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+    )
+} > "${identity_dir}/candidate.txt"
+rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
+    | LC_ALL=C sort > "${identity_dir}/installed-rpms.txt"
+echo 'NVIDIA candidate build identity (diagnostic only):'
+cat "${identity_dir}/candidate.txt"
+sha256sum "${identity_dir}/candidate.txt" "${identity_dir}/installed-rpms.txt"
+
 # RPM scriptlets alone do not reliably build akmods in an OCI build. Build
 # as an unprivileged user, then install the generated kmod RPM as root.
 test "$(rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n')" = "${kernel}"
