@@ -128,6 +128,23 @@ echo 'NVIDIA candidate build identity (diagnostic only):'
 cat "${identity_dir}/candidate.txt"
 sha256sum "${identity_dir}/candidate.txt" "${identity_dir}/installed-rpms.txt"
 
+# Record the effective RPM configuration under the same user as akmodsbuild.
+# Do not print the configuration itself; only its digest enters the identity.
+# The signing macros are supplied later by build.sh, whose digest is already
+# covered by candidate.txt. This remains a diagnostic key until cache reuse
+# and artifact authentication are implemented and tested.
+runuser -u akmods -- env LC_ALL=C rpm --showrc > "${identity_dir}/rpm-config.txt"
+test -s "${identity_dir}/rpm-config.txt"
+(
+    cd "${identity_dir}"
+    printf 'cache-schema=1\n'
+    sha256sum candidate.txt installed-rpms.txt rpm-config.txt
+) > "${identity_dir}/cache-identity.txt"
+sha256sum "${identity_dir}/cache-identity.txt" | cut -d ' ' -f 1 > "${identity_dir}/cache-key.txt"
+echo 'NVIDIA conservative cache identity (diagnostic only):'
+cat "${identity_dir}/cache-identity.txt"
+echo "NVIDIA conservative cache key: $(cat "${identity_dir}/cache-key.txt")"
+
 # akmods may generate an unrelated key during package installation.
 # Never preserve that private key in the preparation image layer.
 rm -f /etc/pki/akmods/private/private_key.priv
