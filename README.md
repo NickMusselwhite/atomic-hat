@@ -89,6 +89,64 @@ occurrence is harmless without checking its details.
   and the relevant `/etc/fstab` entries if mount options are in question;
   do not assume requested options were applied.
 
+  **Workaround for affected Btrfs installations:** The physical root is
+  mounted by the initramfs using `root=UUID=...` and `rootflags=...` before
+  OSTree prepares the ComposeFS overlay at `/`. A legacy Btrfs root entry
+  in `/etc/fstab` can therefore cause the remount to fail and leave
+  requested compression options unapplied.
+
+  First inspect the current configuration:
+
+  ```bash
+  cat /proc/cmdline
+  findmnt -T / -o TARGET,SOURCE,FSTYPE,OPTIONS
+  findmnt -T /sysroot -o TARGET,SOURCE,FSTYPE,OPTIONS
+  cat /etc/fstab
+  rpm-ostree status
+  ```
+
+  If `/` is a ComposeFS overlay, `/sysroot` is Btrfs, and the root
+  entry in fstab specifies `subvol=root,compress=zstd:1,ro` while the
+  kernel command line contains only `rootflags=subvol=root`, the following
+  example applies. Back up your configuration, ensure no unrelated update is
+  staged, and pin the booted deployment (verify its index first).
+
+  ```bash
+  sudo cp -a /etc/fstab /etc/fstab.bak
+  sudoedit /etc/fstab
+  ```
+
+  Comment out only the line whose mount point is `/`, save and close the
+  editor, and verify the change. Preserve all other mounts and the existing
+  `root=UUID=...` kernel argument. Then stage the updated kernel arguments:
+
+  ```bash
+  sudo rpm-ostree kargs \
+    --delete=rootflags=subvol=root \
+    --append=rootflags=subvol=root,compress=zstd:1
+  rpm-ostree kargs
+  rpm-ostree status
+  ```
+
+  Adapt the example to your actual subvolume and mount options; do not
+  replace unrelated root flags. Do not reboot if staging fails or the
+  pending deployment is not as expected. After rebooting, verify:
+
+  ```bash
+  cat /proc/cmdline
+  findmnt -t btrfs -o TARGET,OPTIONS
+  systemctl --failed
+  ```
+
+  The underlying Btrfs filesystem should report `compress=zstd:1` and
+  the remount failure should disappear. Compression affects new writes;
+  existing data is not automatically recompressed. Keep ComposeFS enabled
+  and do not mask the remount service. Recheck the configuration after
+  future image upgrades. This is an installation-specific workaround,
+  not a change to the container image.
+
+  See [Fedora's upstream workaround](https://discussion.fedoraproject.org/t/root-mount-options-are-ignored-in-fedora-atomic-desktops-42-and-later/148562).
+
 - **`systemd-tmpfiles-setup.service` logs path/permission errors:** On
   the inspected Atomic installation, `/home`, `/srv`, and `/root` are
   symlinks to `/var/home`, `/var/srv`, and `/var/roothome`. Stock tmpfiles
