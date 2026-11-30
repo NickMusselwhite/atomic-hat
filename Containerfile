@@ -85,6 +85,7 @@ COPY --from=nvidia-builder /etc/pki/akmods/certs/public_key.der /usr/share/atomi
 RUN set -eu; \
     test -n "$(rpm -qa 'kmod-nvidia-*')"; \
     rpm -q xorg-x11-drv-nvidia xorg-x11-drv-nvidia-cuda xorg-x11-drv-nvidia-power; \
+    command -v nvidia-smi; \
     for pkg in akmods akmod-nvidia kernel-devel kernel-devel-matched gcc make rpm-build dwarves xorg-x11-drv-nvidia-kmodsrc; do \
       if rpm -q "$pkg" >/dev/null 2>&1; then \
         echo "Unexpected build-only package in runtime-test: $pkg" >&2; \

@@ -110,11 +110,9 @@ done < "${build_dir}/module-files.txt"
 test "${signed_modules}" -ge 4
 openssl x509 -inform DER -in "${certificate}" -noout -subject -fingerprint -sha256
 
-# Verify the builder's NVIDIA userspace components and core OS. Codec,
-# desktop application, and service tests now run in the clean runtime.
-rpm -q bootc kernel-core plasma-workspace mesa-dri-drivers \
-    xorg-x11-drv-nvidia-cuda
-command -v nvidia-smi
+# Verify the builder's core OS. CUDA and nvidia-smi are checked in the
+# clean runtime, where the CUDA package is explicitly installed.
+rpm -q bootc kernel-core plasma-workspace mesa-dri-drivers
 
 # Remove any unrelated private key generated when akmods was installed.
 rm -f /etc/pki/akmods/private/private_key.priv
