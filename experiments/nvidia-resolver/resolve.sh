@@ -6,6 +6,9 @@ inventory() {
     rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort
 }
 
+# Match the preparation stage's build macro before loading repository metadata.
+install -D -m 0644 /experiment-inputs/macros.nvidia-open /etc/rpm/macros.nvidia-open
+
 # Install only the repository definitions, as production preparation does.
 dnf5 install -y \
     https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-45.noarch.rpm \
@@ -25,3 +28,4 @@ else
     echo 'NOTE: instrumentation changed the baseline; exact comparison may be affected'
 fi
 time python3 /experiment/resolve-nvidia.py "${out}"
+python3 /experiment/snapshot.py "${out}" resolver

@@ -39,6 +39,7 @@ jobs:
           set -euo pipefail
           time podman run --rm --entrypoint /bin/bash \
             -v "${GITHUB_WORKSPACE}/experiments/nvidia-resolver:/experiment:ro" \
+            -v "${GITHUB_WORKSPACE}/system_files/etc/rpm/macros.nvidia-open:/experiment-inputs/macros.nvidia-open:ro" \
             -v "${RUNNER_TEMP}/nvidia-resolver:/experiment-output" \
             "${KINOITE_BASE}" /experiment/resolve.sh
       - name: Build unchanged production preparation stage for comparison
@@ -49,10 +50,16 @@ jobs:
             --build-arg "KINOITE_BASE=${KINOITE_BASE}" \
             --secret "id=module_signing_cert,src=${GITHUB_WORKSPACE}/atomic-hat.der" \
             --file Containerfile --tag localhost/atomic-hat:nvidia-resolver-reference .
-          podman run --rm --pull=never --entrypoint /usr/bin/cat \
-            localhost/atomic-hat:nvidia-resolver-reference \
-            /usr/share/atomic-hat/build-artifacts/nvidia-identity/installed-rpms.txt \
-            > "${RUNNER_TEMP}/nvidia-resolver/actual-rpms.txt"
+          podman run --rm --pull=never --entrypoint /bin/bash \
+            -v "${GITHUB_WORKSPACE}/experiments/nvidia-resolver:/experiment:ro" \
+            -v "${RUNNER_TEMP}/nvidia-resolver:/experiment-output" \
+            localhost/atomic-hat:nvidia-resolver-reference -euo pipefail -c '
+              identity=/usr/share/atomic-hat/build-artifacts/nvidia-identity
+              cp "${identity}/installed-rpms.txt" /experiment-output/actual-rpms.txt
+              cp "${identity}/rpm-config.txt" /experiment-output/actual-akmods-showrc.txt
+              cp "${identity}/candidate.txt" /experiment-output/actual-candidate.txt
+              LC_ALL=C python3 /experiment/snapshot.py /experiment-output actual
+            '
       - name: Compare predicted and actual package identities
         shell: bash
         run: |
@@ -68,7 +75,39 @@ jobs:
           else
             status=$?
             [[ "${status}" == 1 ]] || exit "${status}"
-            echo '::warning::Experimental prediction differs from actual preparation; not suitable for cache reuse'
+            echo 'NOTE: raw inventories differ; compare software and imported signing keys separately'
           fi
+          for side in predicted actual; do
+            grep -v '^gpg-pubkey-' "${side}-rpms.txt" > "${side}-software.txt"
+            grep '^gpg-pubkey-' "${side}-rpms.txt" > "${side}-imported-keys.txt" || [[ $? == 1 ]]
+          done
+          if diff -u actual-software.txt predicted-software.txt; then
+            echo 'MATCH: predicted and actual software package inventories are identical'
+          else
+            status=$?
+            [[ "${status}" == 1 ]] || exit "${status}"
+            echo '::warning::Software prediction differs from actual preparation'
+          fi
+          echo 'Newly imported RPM signing key records:'
+          comm -13 predicted-imported-keys.txt actual-imported-keys.txt | tee newly-imported-keys.txt
+          while IFS= read -r record; do
+            [[ -n "${record}" ]] || continue
+            fingerprint="${record#gpg-pubkey-0:}"
+            fingerprint="${fingerprint%%-*}"
+            if awk -F '\t' -v f="${fingerprint}" '$1 == f { print; found=1 } END { exit !found }' resolver-repo-key-fingerprints.tsv; then
+              echo "MATCH: newly imported key ${fingerprint} present in resolver key files"
+            else
+              echo "::warning::Could not map newly imported key ${fingerprint} to resolver public key files"
+            fi
+          done < newly-imported-keys.txt
+          echo 'Repository public-key file differences:'
+          diff -u resolver-repo-key-files.tsv actual-repo-key-files.tsv || [[ $? == 1 ]]
+          echo 'RPM configuration file changes (with actual package owner):'
+          cat actual-rpm-config-changes.tsv
+          echo 'Effective RPM configuration hashes (root before/after, actual akmods):'
+          sha256sum resolver-root-showrc.txt actual-root-showrc.txt actual-akmods-showrc.txt
+          echo 'Actual source archive hash:'
+          grep '^nvidia-source-sha256=' actual-candidate.txt
           echo 'Selected package actions and repository checksums:'
           cat transaction.tsv
+          echo 'NOTE: these comparisons are evidence only; early cache restoration remains disabled'
