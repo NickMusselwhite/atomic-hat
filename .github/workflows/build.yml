@@ -280,8 +280,51 @@ jobs:
             test -s "${package}"
           done
           echo "Exported ${#rpms[@]} freshly compiled NVIDIA RPM(s)"
-          sha256sum "${rpms[@]}" "${artifact_dir}/public_key.der"
+          # Only sign artifacts from the freshly verified builder in this run.
+          # The manifest covers the entire RPM, including headers and scriptlets.
+          expected_key="$(cat "${artifact_dir}/cache-key.txt")"
+          bash build_files/nvidia-artifact.sh manifest "${artifact_dir}" > "${artifact_dir}/manifest.txt"
+          openssl dgst -sha256 -sign "${MODULE_SIGNING_KEY_FILE}" -passin pass: \
+            -out "${artifact_dir}/manifest.sig" "${artifact_dir}/manifest.txt"
+          bash build_files/nvidia-artifact.sh verify \
+            "${artifact_dir}" "${MODULE_SIGNING_CERT_FILE}" "${expected_key}"
           echo "NVIDIA_ARTIFACT_DIR=${artifact_dir}" >> "${GITHUB_ENV}"
+          echo "NVIDIA_EXPECTED_CACHE_KEY=${expected_key}" >> "${GITHUB_ENV}"
+
+      - name: Test NVIDIA artifact authentication rejects tampering
+        shell: bash
+        run: |
+          set -euo pipefail
+          verify() {
+            bash build_files/nvidia-artifact.sh verify "$1" "${MODULE_SIGNING_CERT_FILE}" "$2"
+          }
+          expect_rejection() {
+            if verify "$1" "$2"; then
+              echo "::error::Accepted invalid NVIDIA artifact: $3"
+              exit 1
+            fi
+            echo "PASS: rejected $3"
+          }
+          verify "${NVIDIA_ARTIFACT_DIR}" "${NVIDIA_EXPECTED_CACHE_KEY}"
+          wrong_key="$(printf '%064d' 0)"
+          if [[ "${wrong_key}" == "${NVIDIA_EXPECTED_CACHE_KEY}" ]]; then
+            wrong_key="$(printf '%064d' 1)"
+          fi
+          expect_rejection "${NVIDIA_ARTIFACT_DIR}" "${wrong_key}" "incorrect expected key"
+
+          # Mutate only an isolated copy, never the original signed artifact.
+          test_dir="$(mktemp -d "${RUNNER_TEMP}/nvidia-artifact-test.XXXXXXXX")"
+          trap 'rm -rf -- "${test_dir}"' EXIT
+          cp -a "${NVIDIA_ARTIFACT_DIR}/." "${test_dir}/"
+          rpms=("${test_dir}"/rpms/kmod-nvidia-*.rpm)
+          printf 'tampered' >> "${rpms[0]}"
+          expect_rejection "${test_dir}" "${NVIDIA_EXPECTED_CACHE_KEY}" "modified RPM"
+          cp -a "${NVIDIA_ARTIFACT_DIR}/rpms/." "${test_dir}/rpms/"
+          cp "${rpms[0]}" "${test_dir}/rpms/kmod-nvidia-unlisted.rpm"
+          expect_rejection "${test_dir}" "${NVIDIA_EXPECTED_CACHE_KEY}" "unlisted RPM"
+          rm "${test_dir}/rpms/kmod-nvidia-unlisted.rpm"
+          printf 'tampered\n' >> "${test_dir}/manifest.txt"
+          expect_rejection "${test_dir}" "${NVIDIA_EXPECTED_CACHE_KEY}" "modified manifest"
 
       - name: Build final Atomic Hat desktop image
         id: build-image

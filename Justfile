@@ -105,9 +105,9 @@ build $target_image=image_name $tag=default_tag:
     MODULE_SIGNING_CERT_FILE="${MODULE_SIGNING_CERT_FILE:-atomic-hat.der}"
     test -s "${MODULE_SIGNING_CERT_FILE}"
     if [[ -n "${NVIDIA_ARTIFACT_DIR:-}" ]]; then
-        test -d "${NVIDIA_ARTIFACT_DIR}/rpms"
-        test -s "${NVIDIA_ARTIFACT_DIR}/cache-key.txt"
-        cmp "${MODULE_SIGNING_CERT_FILE}" "${NVIDIA_ARTIFACT_DIR}/public_key.der"
+        : "${NVIDIA_EXPECTED_CACHE_KEY:?Set the independently expected NVIDIA cache key}"
+        bash build_files/nvidia-artifact.sh verify \
+            "${NVIDIA_ARTIFACT_DIR}" "${MODULE_SIGNING_CERT_FILE}" "${NVIDIA_EXPECTED_CACHE_KEY}"
         BUILD_ARGS=(
             --skip-unused-stages=true
             --build-context "nvidia-artifact=${NVIDIA_ARTIFACT_DIR}"
