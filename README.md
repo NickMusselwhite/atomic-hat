@@ -1,6 +1,6 @@
 # Atomic Hat
 
-Fedora Kinoite 44 with RPM Fusion NVIDIA open kernel modules, CUDA driver
+Fedora Kinoite 45 with RPM Fusion NVIDIA open kernel modules, CUDA driver
 support, Mesa Freeworld, and full FFmpeg. See [graphics and multimedia
 configuration](docs/rpmfusion.md) for package choices, build checks, and
 Secure Boot module signing and certificate enrollment.
@@ -8,6 +8,30 @@ Secure Boot module signing and certificate enrollment.
 After a successful build on `main`, the published image will be
 `ghcr.io/nickmusselwhite/atomic-hat:latest`. Pull requests build without
 publishing.
+
+## NVIDIA build and cache
+
+CI pins the Kinoite base digest during kernel preflight. NVIDIA preparation
+installs matching build dependencies and records a conservative fingerprint
+of the base, kernel, installed RPM inventory, NVIDIA source, build scripts,
+effective RPM configuration and public signing certificate.
+
+Default-branch builds restore only the exact matching signed RPM cache.
+On a hit, the artifact manifest and certificate are authenticated before
+installation; on a miss, the prepared image is used to compile and sign
+the modules. Only freshly built, verified artifacts are saved. Pull
+requests use temporary signing keys and do not use the release cache.
+
+The desktop image is built separately from the clean pinned Kinoite base.
+It receives the signed RPM through an ephemeral mount and the public
+certificate, not the compiler or private signing key. The final runtime
+and rechunked image are checked before publication.
+
+Preparation still runs on cache hits. This intentionally favors a simple,
+conservative identity based on the actual installed build environment
+over predicting it from repository metadata. The metadata-only resolver
+experiment in [PR #44](https://github.com/NickMusselwhite/atomic-hat/pull/44)
+is not part of the production build.
 
 ## First switch from stock Fedora Kinoite
 
@@ -57,7 +81,7 @@ and the [BlueBuild kargs notes](https://blue-build.org/reference/modules/kargs/)
 
 Clean-source builds already receive OCI title, creation time, description,
 and other labels from `just build`. The version label now has the form
-`44.YYYYMMDD.<GitHub-run-number>-<short-Git-SHA>`; the full commit ID is
+`45.YYYYMMDD.<GitHub-run-number>-<short-Git-SHA>`; the full commit ID is
 stored in `org.opencontainers.image.revision`. The GitHub workflow checks
 that these labels survive rechunking, so `bootc status --verbose` can show
 the image version. The OCI digest remains the definitive image identifier.
@@ -245,7 +269,12 @@ The [Containerfile](./Containerfile) defines the operations used to customize th
 
 ## build.sh
 
-The [build.sh](./build_files/build.sh) file is called from your Containerfile. It is the best place to install new packages or make any other customization to your system. There are customization examples contained within it for your perusal.
+The [build.sh](./build_files/build.sh) script compiles and signs the NVIDIA
+kernel modules using the environment created by
+[nvidia-prep.sh](./build_files/nvidia-prep.sh). Desktop package changes belong
+in [runtime-apps.sh](./build_files/runtime-apps.sh) and its application
+installer, not the NVIDIA builder. The shared
+[validate-final.sh](./build_files/validate-final.sh) checks the runtime.
 
 ## build.yml
 
