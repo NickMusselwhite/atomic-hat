@@ -58,49 +58,33 @@ trap - EXIT
 # installed RPM inventory conservatively includes indirect build inputs.
 identity_dir=/usr/share/atomic-hat/build-artifacts/nvidia-identity
 install -d -m 0755 "${identity_dir}"
-# Explicit roots include tools invoked by the kernel build scripts, even
-# when their use is not expressed by the NVIDIA package's RPM requirements.
-identity_packages=(
+# Keep explicit presence checks for tools that may not be direct RPM
+# dependencies. Their versions are covered by the full installed inventory.
+required_build_packages=(
     kernel-devel kernel-devel-matched gcc make elfutils-libelf-devel
     rpm-build redhat-rpm-config akmods kmodtool pciutils dwarves
     util-linux openssl mokutil akmod-nvidia
     xorg-x11-drv-nvidia-kmodsrc binutils rpm bash perl-interpreter
 )
 
-# Verify roots before redirecting output so a missing package is visible.
-for pkg in "${identity_packages[@]}"; do
+for pkg in "${required_build_packages[@]}"; do
     if ! rpm -q "${pkg}" >/dev/null; then
-        echo "ERROR: NVIDIA fingerprint root not installed: ${pkg}" >&2
+        echo "ERROR: required NVIDIA build package not installed: ${pkg}" >&2
         exit 1
     fi
 done
 
-# Walk declared hard dependencies using only the installed RPM database.
-# Include roots explicitly because providers-of can omit the original roots.
-# Retain this dependency inventory as part of the existing cache identity.
-# It may overestimate dependencies and cannot capture every implicit input.
+# The complete installed RPM inventory below includes the versions of all
+# explicitly required packages and their installed recursive dependencies.
+# Do not separately hash these overlapping package-version inventories.
 {
-    rpm -q --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
-        "${identity_packages[@]}"
-    echo "Querying recursive installed NVIDIA build dependencies" >&2
-    dnf5 repoquery --installed --providers-of=requires --recursive \
-        --queryformat '%{name}-%{epoch}:%{version}-%{release}.%{arch}\n' \
-        "${identity_packages[@]}"
-} | LC_ALL=C sort -u > "${identity_dir}/build-dependencies.txt"
-test -s "${identity_dir}/build-dependencies.txt"
-echo "Recorded $(wc -l < "${identity_dir}/build-dependencies.txt") declared NVIDIA build dependencies"
-{
-    printf 'schema=6\nfedora=%s\narchitecture=%s\nkernel=%s\n' \
+    printf 'schema=7\nfedora=%s\narchitecture=%s\nkernel=%s\n' \
         "${fedora_version}" "${architecture}" "${kernel}"
     printf 'base-image=%s\n' "${KINOITE_BASE:?}"
     printf 'certificate-sha256='
     sha256sum /run/secrets/module_signing_cert | cut -d ' ' -f 1
     printf 'nvidia-source-sha256='
     sha256sum /usr/src/akmods/nvidia-kmod.latest | cut -d ' ' -f 1
-    rpm -q --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
-        "${identity_packages[@]}" | LC_ALL=C sort -u
-    printf 'dependency-inventory-sha256='
-    sha256sum "${identity_dir}/build-dependencies.txt" | cut -d ' ' -f 1
     (
         cd /ctx
         sha256sum nvidia-prep.sh build.sh
@@ -109,6 +93,8 @@ echo "Recorded $(wc -l < "${identity_dir}/build-dependencies.txt") declared NVID
 } > "${identity_dir}/candidate.txt"
 rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
     | LC_ALL=C sort > "${identity_dir}/installed-rpms.txt"
+test -s "${identity_dir}/installed-rpms.txt"
+echo "Recorded $(wc -l < "${identity_dir}/installed-rpms.txt") installed builder RPMs"
 
 # Record the effective RPM configuration under the same user as akmodsbuild.
 # Do not print the configuration itself; only its digest enters the identity.
