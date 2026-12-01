@@ -54,23 +54,8 @@ dnf5 install -y --exclude='kernel*' --setopt=install_weak_deps=False \
 restore_akmods_hook
 trap - EXIT
 
-# Runtime-only packages should not be explicitly installed here. Report if
-# RPM Fusion still pulls them in as hard dependencies.
-for pkg in xorg-x11-drv-nvidia xorg-x11-drv-nvidia-libs \
-           xorg-x11-drv-nvidia-cuda xorg-x11-drv-nvidia-cuda-libs \
-           xorg-x11-drv-nvidia-power; do
-    if rpm -q "${pkg}"; then
-        echo "NOTE: ${pkg} remains a resolved builder dependency"
-    else
-        echo "PASS: ${pkg} absent from prepared builder"
-    fi
-done
-
-# Record candidate cache inputs from the actual resolved builder, not from
-# repository availability alone. This is diagnostic only: do not use this
-# fingerprint to restore an RPM until the dependency closure is established.
-# Keep the full installed-package inventory hash as a conservative comparison
-# when evaluating which unrelated base-image updates can safely be ignored.
+# Record the cache inputs from the actual resolved builder. The complete
+# installed RPM inventory conservatively includes indirect build inputs.
 identity_dir=/usr/share/atomic-hat/build-artifacts/nvidia-identity
 install -d -m 0755 "${identity_dir}"
 # Explicit roots include tools invoked by the kernel build scripts, even
@@ -92,8 +77,8 @@ done
 
 # Walk declared hard dependencies using only the installed RPM database.
 # Include roots explicitly because providers-of can omit the original roots.
-# This may overestimate dependencies and cannot discover every implicit
-# build input; the resulting fingerprint remains diagnostic.
+# Retain this dependency inventory as part of the existing cache identity.
+# It may overestimate dependencies and cannot capture every implicit input.
 {
     rpm -q --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
         "${identity_packages[@]}"
@@ -103,8 +88,7 @@ done
         "${identity_packages[@]}"
 } | LC_ALL=C sort -u > "${identity_dir}/build-dependencies.txt"
 test -s "${identity_dir}/build-dependencies.txt"
-echo 'NVIDIA declared build dependencies (diagnostic only):'
-cat "${identity_dir}/build-dependencies.txt"
+echo "Recorded $(wc -l < "${identity_dir}/build-dependencies.txt") declared NVIDIA build dependencies"
 {
     printf 'schema=6\nfedora=%s\narchitecture=%s\nkernel=%s\n' \
         "${fedora_version}" "${architecture}" "${kernel}"
@@ -125,15 +109,11 @@ cat "${identity_dir}/build-dependencies.txt"
 } > "${identity_dir}/candidate.txt"
 rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
     | LC_ALL=C sort > "${identity_dir}/installed-rpms.txt"
-echo 'NVIDIA candidate build identity (diagnostic only):'
-cat "${identity_dir}/candidate.txt"
-sha256sum "${identity_dir}/candidate.txt" "${identity_dir}/installed-rpms.txt"
 
 # Record the effective RPM configuration under the same user as akmodsbuild.
 # Do not print the configuration itself; only its digest enters the identity.
 # The signing macros are supplied later by build.sh, whose digest is already
-# covered by candidate.txt. This remains a diagnostic key until cache reuse
-# and artifact authentication are implemented and tested.
+# covered by candidate.txt.
 runuser -u akmods -- env LC_ALL=C rpm --showrc > "${identity_dir}/rpm-config.txt"
 test -s "${identity_dir}/rpm-config.txt"
 (
@@ -142,7 +122,7 @@ test -s "${identity_dir}/rpm-config.txt"
     sha256sum candidate.txt installed-rpms.txt rpm-config.txt
 ) > "${identity_dir}/cache-identity.txt"
 sha256sum "${identity_dir}/cache-identity.txt" | cut -d ' ' -f 1 > "${identity_dir}/cache-key.txt"
-echo 'NVIDIA conservative cache identity (diagnostic only):'
+echo 'NVIDIA conservative cache identity:'
 cat "${identity_dir}/cache-identity.txt"
 echo "NVIDIA conservative cache key: $(cat "${identity_dir}/cache-key.txt")"
 

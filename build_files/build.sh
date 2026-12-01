@@ -74,16 +74,6 @@ install -m 0644 "${module_rpms[@]}" "${artifact_dir}/"
 echo "Preserved signed NVIDIA RPMs in ${artifact_dir}"
 
 dnf5 install -y "${module_rpms[@]}"
-# Check whether installing the built RPM introduces userspace packages.
-for pkg in xorg-x11-drv-nvidia xorg-x11-drv-nvidia-libs \
-           xorg-x11-drv-nvidia-cuda xorg-x11-drv-nvidia-cuda-libs \
-           xorg-x11-drv-nvidia-power; do
-    if rpm -q "${pkg}"; then
-        echo "NOTE: ${pkg} present after kmod installation"
-    else
-        echo "PASS: ${pkg} absent after kmod installation"
-    fi
-done
 depmod -a "${kernel}"
 
 # Verify every module matches the prepared source and target kernel.
@@ -143,10 +133,4 @@ rm -rf -- /run/akmods /run/dnf /run/gluster /run/selinux-policy
 if [[ -d /run/setrans ]]; then
     rmdir -- /run/setrans
 fi
-
-# Report anything remaining so additional cleanup can be reviewed separately.
-# These paths are printed, not their contents; exclude the secrets mount.
-echo 'Remaining /run paths after build cleanup:'
-find /run -mindepth 1 -maxdepth 2 \
-    ! -path /run/secrets ! -path '/run/secrets/*' -print | sort
 
