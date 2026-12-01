@@ -106,8 +106,9 @@ test -s "${identity_dir}/build-dependencies.txt"
 echo 'NVIDIA declared build dependencies (diagnostic only):'
 cat "${identity_dir}/build-dependencies.txt"
 {
-    printf 'schema=5\nfedora=%s\narchitecture=%s\nkernel=%s\n' \
+    printf 'schema=6\nfedora=%s\narchitecture=%s\nkernel=%s\n' \
         "${fedora_version}" "${architecture}" "${kernel}"
+    printf 'base-image=%s\n' "${KINOITE_BASE:?}"
     printf 'certificate-sha256='
     sha256sum /run/secrets/module_signing_cert | cut -d ' ' -f 1
     printf 'nvidia-source-sha256='

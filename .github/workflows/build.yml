@@ -25,6 +25,8 @@ jobs:
   kernel_preflight:
     name: Check Kinoite kernel compatibility
     runs-on: ubuntu-26.04
+    outputs:
+      base_image: ${{ steps.kernel.outputs.base_image }}
 
     permissions:
       contents: read
@@ -41,11 +43,16 @@ jobs:
         run: |
           set -euo pipefail
 
-          kernel="$(skopeo inspect --config \
-            docker://quay.io/fedora/fedora-kinoite:45 |
+          digest="$(skopeo inspect --format '{{.Digest}}' \
+            docker://quay.io/fedora/fedora-kinoite:45)"
+          [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
+          base_image="quay.io/fedora/fedora-kinoite@${digest}"
+          kernel="$(skopeo inspect --config "docker://${base_image}" |
             jq -er '.config.Labels["ostree.linux"]')"
 
+          echo "Kinoite base: ${base_image}"
           echo "Kinoite kernel: ${kernel}"
+          echo "base_image=${base_image}" >> "$GITHUB_OUTPUT"
           echo "version=${kernel}" >> "$GITHUB_OUTPUT"
 
       - name: Verify matching Fedora development packages
@@ -166,6 +173,8 @@ jobs:
     name: Build and push image
     needs: kernel_preflight
     runs-on: ubuntu-26.04
+    env:
+      KINOITE_BASE: ${{ needs.kernel_preflight.outputs.base_image }}
 
     permissions:
       contents: read
@@ -245,13 +254,35 @@ jobs:
           echo "MODULE_SIGNING_KEY_FILE=${signing_dir}/module.key" >> "${GITHUB_ENV}"
           echo "MODULE_SIGNING_CERT_FILE=${GITHUB_WORKSPACE}/atomic-hat.der" >> "${GITHUB_ENV}"
 
-      # Compile and verify the RPM in every run. The runtime consumes only
-      # the exported artifacts, not the builder filesystem or signing key.
+      # Resolve build inputs once without the private signing key. The key
+      # comes from this freshly prepared image, never from a restored RPM.
+      - name: Prepare NVIDIA build environment and cache identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${KINOITE_BASE}" =~ ^quay\.io/fedora/fedora-kinoite@sha256:[0-9a-f]{64}$ ]]
+          prep_image="localhost/${IMAGE_NAME}:nvidia-prep-ci"
+          podman build --no-cache --layers=true --pull=newer --target nvidia-prep \
+            --build-arg "KINOITE_BASE=${KINOITE_BASE}" \
+            --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}" \
+            --file Containerfile --tag "${prep_image}" .
+          expected_key="$(podman run --rm --pull=never --entrypoint /usr/bin/cat \
+            "${prep_image}" /usr/share/atomic-hat/build-artifacts/nvidia-identity/cache-key.txt)"
+          [[ "${expected_key}" =~ ^[0-9a-f]{64}$ ]]
+          echo "Expected NVIDIA cache key: ${expected_key}"
+          echo "NVIDIA_EXPECTED_CACHE_KEY=${expected_key}" >> "${GITHUB_ENV}"
+          echo "NVIDIA_PREP_IMAGE=${prep_image}" >> "${GITHUB_ENV}"
+
+      # Compilation remains mandatory for now. Override the preparation
+      # stage with the exact local image whose identity we just read.
       - name: Build signed NVIDIA kernel modules
         shell: bash
         run: |
           set -euo pipefail
-          podman build --layers=true --pull=newer --target nvidia-builder \
+          podman build --no-cache --layers=true --pull=never --skip-unused-stages=true \
+            --target nvidia-builder \
+            --build-arg "KINOITE_BASE=${KINOITE_BASE}" \
+            --build-context "nvidia-prep=container-image://${NVIDIA_PREP_IMAGE}" \
             --secret "id=module_signing_key,src=${MODULE_SIGNING_KEY_FILE}" \
             --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}" \
             --file Containerfile \
@@ -282,14 +313,13 @@ jobs:
           echo "Exported ${#rpms[@]} freshly compiled NVIDIA RPM(s)"
           # Only sign artifacts from the freshly verified builder in this run.
           # The manifest covers the entire RPM, including headers and scriptlets.
-          expected_key="$(cat "${artifact_dir}/cache-key.txt")"
+          cmp <(printf '%s\n' "${NVIDIA_EXPECTED_CACHE_KEY}") "${artifact_dir}/cache-key.txt"
           bash build_files/nvidia-artifact.sh manifest "${artifact_dir}" > "${artifact_dir}/manifest.txt"
           openssl dgst -sha256 -sign "${MODULE_SIGNING_KEY_FILE}" -passin pass: \
             -out "${artifact_dir}/manifest.sig" "${artifact_dir}/manifest.txt"
           bash build_files/nvidia-artifact.sh verify \
-            "${artifact_dir}" "${MODULE_SIGNING_CERT_FILE}" "${expected_key}"
+            "${artifact_dir}" "${MODULE_SIGNING_CERT_FILE}" "${NVIDIA_EXPECTED_CACHE_KEY}"
           echo "NVIDIA_ARTIFACT_DIR=${artifact_dir}" >> "${GITHUB_ENV}"
-          echo "NVIDIA_EXPECTED_CACHE_KEY=${expected_key}" >> "${GITHUB_ENV}"
 
       - name: Test NVIDIA artifact authentication rejects tampering
         shell: bash

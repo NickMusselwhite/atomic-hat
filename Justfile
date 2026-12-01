@@ -121,6 +121,9 @@ build $target_image=image_name $tag=default_tag:
             --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}"
         )
     fi
+    if [[ -n "${KINOITE_BASE:-}" ]]; then
+        BUILD_ARGS+=(--build-arg "KINOITE_BASE=${KINOITE_BASE}")
+    fi
     LABELS=()
     if [[ -z "$(git status -s)" ]]; then
         GIT_SHA=$(git rev-parse --short=12 HEAD)
