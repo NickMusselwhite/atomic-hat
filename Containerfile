@@ -1,10 +1,13 @@
+ARG KINOITE_BASE=quay.io/fedora/fedora-kinoite:45
+
 # Allow build scripts to be referenced without being copied into the final image
 FROM scratch AS ctx
 COPY build_files /
 COPY system_files /system_files
 
 # Base Image
-FROM quay.io/fedora/fedora-kinoite:45 AS nvidia-prep
+FROM ${KINOITE_BASE} AS nvidia-prep
+ARG KINOITE_BASE
 ## Other possible base images include:
 # FROM ghcr.io/ublue-os/bazzite:testing
 # FROM ghcr.io/ublue-os/aurora:stable
@@ -62,7 +65,7 @@ COPY --from=nvidia-builder /usr/share/atomic-hat/build-artifacts/nvidia-identity
 
 # Build the clean runtime separately from NVIDIA compilation.
 # Use a fresh Kinoite base so NVIDIA cannot rely on the builder's toolchain.
-FROM quay.io/fedora/fedora-kinoite:45 AS runtime-test
+FROM ${KINOITE_BASE} AS runtime-test
 
 # Use the signed RPM exported by the NVIDIA builder through an ephemeral
 # build-stage mount instead of COPY. DNF can install it, but the original RPM
