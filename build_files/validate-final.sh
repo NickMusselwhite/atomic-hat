@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Validate the actual final image (and then the rechunked image), not the
-# builder. The builder separately checks signatures cryptographically against
-# its signing certificate; here we verify installed runtime module metadata.
+# Validate the assembled runtime at the end of the Containerfile build and
+# again after rechunking. The builder separately verifies module signatures
+# cryptographically; here we verify installed runtime module metadata.
 kernel="$(rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n')"
 driver_version="$(rpm -q xorg-x11-drv-nvidia --qf '%{VERSION}')"
 if [[ -z "$kernel" || "$kernel" == *$'\n'* || -z "$driver_version" ]]; then
@@ -19,8 +19,8 @@ if [[ -z "$expected_signer" ]]; then
     exit 1
 fi
 # The runtime must contain the *same* public certificate that the builder
-# used to verify the module signatures cryptographically. We copy it straight
-# from nvidia-builder and check its identity against the installed modules.
+# used to verify the module signatures cryptographically. We copy it from
+# the NVIDIA artifact and check its identity against the installed modules.
 # Full PKCS#7/CMS signature verification remains in build_files/build.sh.
 certificate=/usr/share/atomic-hat/certs/nvidia-module-signing.der
 if [[ ! -s "$certificate" ]]; then
@@ -92,6 +92,7 @@ for package in "${required_packages[@]}"; do
         exit 1
     fi
 done
+command -v nvidia-smi
 echo 'PASS: expected Atomic Hat applications and codecs are installed'
 
 # Never ship the NVIDIA compilation toolchain in the clean final runtime.

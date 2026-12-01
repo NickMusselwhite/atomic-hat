@@ -89,24 +89,8 @@ RUN --mount=type=bind,from=nvidia-artifact,source=/rpms,target=/run/atomic-hat-n
 # No NVIDIA signing private key is copied into the runtime.
 COPY --from=nvidia-artifact /public_key.der /usr/share/atomic-hat/certs/nvidia-module-signing.der
 
-# Confirm that NVIDIA installed and the compilation toolchain did not.
-# Check absent packages individually: rpm -q with multiple arguments returns
-# failure even if only ONE package is absent, which would give a false pass.
-RUN set -eu; \
-    test -n "$(rpm -qa 'kmod-nvidia-*')"; \
-    rpm -q xorg-x11-drv-nvidia xorg-x11-drv-nvidia-cuda xorg-x11-drv-nvidia-power; \
-    command -v nvidia-smi; \
-    for pkg in akmods akmod-nvidia kernel-devel kernel-devel-matched gcc make rpm-build dwarves xorg-x11-drv-nvidia-kmodsrc; do \
-      if rpm -q "$pkg" >/dev/null 2>&1; then \
-        echo "Unexpected build-only package in runtime-test: $pkg" >&2; \
-        exit 1; \
-      fi; \
-    done; \
-    bootc container lint
-
 # Install the full Atomic Hat desktop application set into the clean runtime.
 # Use the same installer as the existing builder; do not duplicate its list.
-# Keep this separate from the NVIDIA-only check so failures are easy to locate.
 # Also make /opt image-managed, as the working image does for 1Password.
 RUN if [ -L /opt ]; then rm /opt; fi && mkdir -p /opt
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
@@ -129,6 +113,10 @@ RUN set -eu; \
     test ! -e /var/lib/dnf/repos; \
     test ! -e /run/setrans
 
+# Validate the complete runtime after all package transactions and cleanup.
+# Run the shared validator for local and CI builds without shipping the script.
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    bash /ctx/validate-final.sh
 RUN bootc container lint
 
 # The distributable image is the clean runtime, not the NVIDIA builder.
