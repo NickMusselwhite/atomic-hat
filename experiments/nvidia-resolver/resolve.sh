@@ -27,11 +27,7 @@ else
     [[ "${status}" == 1 ]] || exit "${status}"
     echo 'NOTE: instrumentation changed the baseline; exact comparison may be affected'
 fi
-# Capture the baseline once for each independent solve, without running any
-# transaction between them. The second solve may reuse cached metadata.
+# The workflow repeats this entire script in a second disposable container
+# rather than sharing any repository metadata or installed state.
 time python3 /experiment/resolve-nvidia.py "${out}"
 python3 /experiment/snapshot.py "${out}" resolver
-mkdir "${out}/repeat"
-inventory > "${out}/repeat/after-instrumentation.txt"
-time python3 /experiment/resolve-nvidia.py "${out}/repeat"
-python3 /experiment/snapshot.py "${out}/repeat" resolver

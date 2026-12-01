@@ -33,15 +33,30 @@ jobs:
           [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
           echo "KINOITE_BASE=quay.io/fedora/fedora-kinoite@${digest}" >> "${GITHUB_ENV}"
           mkdir "${RUNNER_TEMP}/nvidia-resolver"
-      - name: Predict build inventory without installing compiler packages
+      - name: Pull common pinned base once
         shell: bash
         run: |
           set -euo pipefail
-          time podman run --rm --entrypoint /bin/bash \
-            -v "${GITHUB_WORKSPACE}/experiments/nvidia-resolver:/experiment:ro" \
-            -v "${GITHUB_WORKSPACE}/system_files/etc/rpm/macros.nvidia-open:/experiment-inputs/macros.nvidia-open:ro" \
-            -v "${RUNNER_TEMP}/nvidia-resolver:/experiment-output" \
-            "${KINOITE_BASE}" /experiment/resolve.sh
+          time podman pull "${KINOITE_BASE}"
+      - name: Predict build inventory in two independent containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/nvidia-resolver"
+          mkdir "${out}/repeat"
+          resolve() {
+            podman run --rm --pull=never --entrypoint /bin/bash \
+              -v "${GITHUB_WORKSPACE}/experiments/nvidia-resolver:/experiment:ro" \
+              -v "${GITHUB_WORKSPACE}/system_files/etc/rpm/macros.nvidia-open:/experiment-inputs/macros.nvidia-open:ro" \
+              -v "$1:/experiment-output" \
+              "${KINOITE_BASE}" /experiment/resolve.sh
+          }
+          # Each container starts from the same untouched base. No DNF
+          # metadata cache or installed state is shared between them.
+          echo 'First independent resolution (base already pulled):'
+          time resolve "${out}"
+          echo 'Second independent resolution (base already pulled):'
+          time resolve "${out}/repeat"
       - name: Generate and test experimental early identity
         shell: bash
         run: |
