@@ -34,29 +34,13 @@ dnf5 install -y --setopt=install_weak_deps=False tmux
 bash /ctx/applications.sh
 systemctl enable podman.socket
 
-# Check a representative set of installed applications and media packages.
-# The installation commands above remain the source of truth for the full set.
-rpm -q bootc kernel-core plasma-workspace mesa-dri-drivers \
-    ffmpeg ffmpeg-libs mesa-va-drivers-freeworld \
-    mesa-vulkan-drivers-freeworld tmux steam chromium zoom \
-    1password distrobox fish fastfetch qemu-kvm virt-manager Sunshine \
-    xorg-x11-drv-nvidia-libs.i686 libva-nvidia-driver
+# Functional codec checks; package and toolchain checks run in validate-final.sh.
 # Capture the full listing first so grep -q cannot SIGPIPE ffmpeg.
 ffmpeg -hide_banner -encoders > /tmp/atomic-hat-encoders.txt
 grep -q 'libx264' /tmp/atomic-hat-encoders.txt
 grep -q 'h264_nvenc' /tmp/atomic-hat-encoders.txt
 rm -f /tmp/atomic-hat-encoders.txt
-command -v nvidia-smi
-echo 'PASS: clean NVIDIA runtime installed Atomic Hat desktop applications'
-
-# Reject an accidental reintroduction of the NVIDIA compilation environment.
-for pkg in akmods akmod-nvidia kernel-devel kernel-devel-matched \
-           gcc make rpm-build dwarves xorg-x11-drv-nvidia-kmodsrc; do
-    if rpm -q "$pkg" >/dev/null 2>&1; then
-        echo "Unexpected build-only package in clean runtime: $pkg" >&2
-        exit 1
-    fi
-done
+echo 'PASS: required FFmpeg encoders are available'
 
 # Avoid leaving DNF transient files and logs in the experimental runtime.
 dnf5 clean all

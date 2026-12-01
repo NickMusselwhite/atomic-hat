@@ -373,16 +373,6 @@ jobs:
           fi
           echo 'PASS: final runtime has no bootc lint warnings'
 
-      # Validate the actual final image, never just the NVIDIA builder.
-      - name: Verify final NVIDIA modules and applications
-        shell: bash
-        run: |
-          set -euo pipefail
-          podman run --rm \
-            --entrypoint /bin/bash \
-            -v "${GITHUB_WORKSPACE}/build_files/validate-final.sh:/run/atomic-hat-validate.sh:ro" \
-            "${IMAGE_NAME}:${DEFAULT_TAG}" /run/atomic-hat-validate.sh
-
       # Snapshot every installed RPM (with version) before rechunking.
       - name: Record final RPM inventory before rechunk
         shell: bash
@@ -406,7 +396,8 @@ jobs:
           echo "Image version: ${version}"
           echo "Git revision: ${revision}"
 
-      # Save only newly built artifacts after final runtime validation.
+      # The Containerfile has validated the complete runtime, and the workflow
+      # has required warning-free lint. Save only freshly built artifacts.
       # Cache hits are immutable; never overwrite or re-sign restored RPMs.
       - name: Save authenticated NVIDIA RPM cache
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.nvidia-cache.outputs.cache-hit != 'true'
