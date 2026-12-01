@@ -25,7 +25,10 @@ def write(name, lines):
 
 # Repository key bytes are distinct from RPM's imported gpg-pubkey records.
 # Only inventory public keys; never inspect the signing private key.
-keys = files_under("/etc/pki/rpm-gpg")
+keys = sorted(set(files_under("/etc/pki/rpm-gpg") +
+                  files_under("/usr/share/pki/rpm-gpg")))
+if not keys:
+    raise RuntimeError("No repository public-key files discovered")
 write("repo-key-files.tsv", [f"{p}\t{sha(p)}" for p in keys])
 fingerprints = []
 gpg = shutil.which("gpg")
@@ -53,6 +56,15 @@ if gpg:
 else:
     print("NOTE: gpg unavailable; public key fingerprint mapping not measured")
 write("repo-key-fingerprints.tsv", fingerprints)
+if not fingerprints:
+    raise RuntimeError("No repository key fingerprints discovered")
+
+# Record repository definitions and solver configuration without including
+# ephemeral metadata cache paths or timestamps.
+repo_config = set()
+for root in ["/etc/dnf", "/etc/yum.repos.d", "/usr/share/dnf5"]:
+    repo_config.update(files_under(root))
+write("repo-config-files.tsv", [f"{p}\t{sha(p)}" for p in repo_config])
 
 # Cover common RPM configuration locations. A file inventory is evidence,
 # not proof of all effective configuration inputs (macros can execute code).

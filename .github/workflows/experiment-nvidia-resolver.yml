@@ -42,6 +42,12 @@ jobs:
             -v "${GITHUB_WORKSPACE}/system_files/etc/rpm/macros.nvidia-open:/experiment-inputs/macros.nvidia-open:ro" \
             -v "${RUNNER_TEMP}/nvidia-resolver:/experiment-output" \
             "${KINOITE_BASE}" /experiment/resolve.sh
+      - name: Generate and test experimental early identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 experiments/nvidia-resolver/fingerprint.py \
+            "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/nvidia-resolver"
       - name: Build unchanged production preparation stage for comparison
         shell: bash
         run: |
@@ -58,6 +64,7 @@ jobs:
               cp "${identity}/installed-rpms.txt" /experiment-output/actual-rpms.txt
               cp "${identity}/rpm-config.txt" /experiment-output/actual-akmods-showrc.txt
               cp "${identity}/candidate.txt" /experiment-output/actual-candidate.txt
+              cp "${identity}/cache-key.txt" /experiment-output/actual-cache-key.txt
               LC_ALL=C python3 /experiment/snapshot.py /experiment-output actual
             '
       - name: Compare predicted and actual package identities
@@ -104,10 +111,24 @@ jobs:
           diff -u resolver-repo-key-files.tsv actual-repo-key-files.tsv || [[ $? == 1 ]]
           echo 'RPM configuration file changes (with actual package owner):'
           cat actual-rpm-config-changes.tsv
+          # Check whether each changed configuration file belongs to an RPM
+          # with a selected checksum. Removed files are intentionally flagged.
+          awk -F '\t' 'NF == 3 { print $2 }' transaction.tsv | sort -u > selected-checksum-owners.txt
+          awk -F '\t' '{ print $3 }' actual-rpm-config-changes.tsv | sort -u > config-change-owners.txt
+          comm -23 config-change-owners.txt selected-checksum-owners.txt > unaccounted-config-owners.txt
+          if [[ -s unaccounted-config-owners.txt ]]; then
+            cat unaccounted-config-owners.txt
+            echo '::warning::Some RPM configuration changes have no selected package checksum'
+          else
+            echo 'MATCH: all observed RPM configuration change owners are covered by selected package checksums'
+          fi
           echo 'Effective RPM configuration hashes (root before/after, actual akmods):'
           sha256sum resolver-root-showrc.txt actual-root-showrc.txt actual-akmods-showrc.txt
           echo 'Actual source archive hash:'
           grep '^nvidia-source-sha256=' actual-candidate.txt
           echo 'Selected package actions and repository checksums:'
           cat transaction.tsv
+          echo "Experimental early key: $(cat early-key.txt)"
+          echo "Production preparation key: $(cat actual-cache-key.txt)"
+          echo 'NOTE: distinct fingerprint algorithms; equality is neither expected nor required'
           echo 'NOTE: these comparisons are evidence only; early cache restoration remains disabled'
