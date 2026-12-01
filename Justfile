@@ -99,9 +99,8 @@ build $target_image=image_name $tag=default_tag:
 
     set -euox pipefail
 
-    # CI supplies only artifacts freshly compiled and verified in this run.
+    # CI supplies authenticated fresh or cached NVIDIA artifacts.
     # The ordinary local build retains the existing in-Containerfile builder.
-    # This is not a cache restore path; never supply untrusted RPMs here.
     MODULE_SIGNING_CERT_FILE="${MODULE_SIGNING_CERT_FILE:-atomic-hat.der}"
     test -s "${MODULE_SIGNING_CERT_FILE}"
     if [[ -n "${NVIDIA_ARTIFACT_DIR:-}" ]]; then

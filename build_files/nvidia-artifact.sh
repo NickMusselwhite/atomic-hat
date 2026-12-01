@@ -10,14 +10,16 @@ regular_file() {
 # Canonical, domain-separated manifest. Include every RPM that the runtime
 # wildcard could install; reject unexpected files and symbolic links.
 manifest() (
-    cd "$1"
-    [[ -d rpms && ! -L rpms ]]
-    regular_file public_key.der
-    regular_file cache-key.txt
-    [[ "$(cat cache-key.txt)" =~ ^[0-9a-f]{64}$ ]]
+    # Explicit guards are necessary even when command substitution disables
+    # Bash's errexit inside this function.
+    cd "$1" || exit 1
+    [[ -d rpms && ! -L rpms ]] || exit 1
+    regular_file public_key.der || exit 1
+    regular_file cache-key.txt || exit 1
+    [[ "$(cat cache-key.txt)" =~ ^[0-9a-f]{64}$ ]] || exit 1
     shopt -s nullglob dotglob
     rpms=(rpms/*)
-    (( ${#rpms[@]} > 0 ))
+    (( ${#rpms[@]} > 0 )) || exit 1
     for package in "${rpms[@]}"; do
         [[ "${package}" =~ ^rpms/kmod-nvidia-[a-zA-Z0-9._+-]+\.rpm$ ]] || exit 1
         regular_file "${package}" || exit 1
@@ -37,6 +39,9 @@ case "${1:-}" in
         trusted_cert="$3"
         expected_key="$4"
         [[ "${expected_key}" =~ ^[0-9a-f]{64}$ ]]
+        [[ -d "${artifact_dir}" && ! -L "${artifact_dir}" ]]
+        regular_file "${artifact_dir}/public_key.der"
+        regular_file "${artifact_dir}/cache-key.txt"
         regular_file "${artifact_dir}/manifest.txt"
         regular_file "${artifact_dir}/manifest.sig"
         # Trust the independently supplied certificate, never the bundle's
