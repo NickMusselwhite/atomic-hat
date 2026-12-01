@@ -393,18 +393,6 @@ jobs:
             "${IMAGE_NAME}" \
             "${DEFAULT_TAG}"
 
-      # Read-only audit of package-owned and unowned /var/lib directories.
-      # Use this output to decide which remaining bootc lint warnings need
-      # tmpfiles.d rules versus narrowly targeted cleanup.
-      - name: Audit final runtime /var/lib directories
-        shell: bash
-        run: |
-          set -euo pipefail
-          podman run --rm \
-            --entrypoint /bin/bash \
-            -v "${GITHUB_WORKSPACE}/build_files/audit-var.sh:/run/atomic-hat-audit-var.sh:ro" \
-            "${IMAGE_NAME}:${DEFAULT_TAG}" /run/atomic-hat-audit-var.sh
-
       # Existing Containerfile lint may print warnings without failing. Reject
       # unresolved warnings in the assembled final image before rechunking.
       - name: Require warning-free final bootc lint
@@ -453,9 +441,6 @@ jobs:
           echo "Image version: ${version}"
           echo "Git revision: ${revision}"
 
-      # Build Image now builds final -> runtime-test, including all applications.
-      # Do not build runtime-test a second time; that duplicated installation.
-
       # Save only newly built artifacts after final runtime validation.
       # Cache hits are immutable; never overwrite or re-sign restored RPMs.
       - name: Save authenticated NVIDIA RPM cache
@@ -475,8 +460,7 @@ jobs:
         shell: bash
         run: rm -rf "${RUNNER_TEMP}/atomic-hat-nvidia-artifact"
 
-      # Trial: compare Chunkah performance and bootc image validity against
-      # the existing rpm-ostree rechunker without publishing PR builds.
+      # Rechunk the validated runtime before publication.
       - name: Rechunk with Chunkah
         id: rechunk
         run: |
