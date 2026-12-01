@@ -99,15 +99,28 @@ build $target_image=image_name $tag=default_tag:
 
     set -euox pipefail
 
-    # Pass file paths only; Podman mounts their contents during the build.
-    : "${MODULE_SIGNING_KEY_FILE:?Set MODULE_SIGNING_KEY_FILE to your private signing key file}"
+    # CI supplies only artifacts freshly compiled and verified in this run.
+    # The ordinary local build retains the existing in-Containerfile builder.
+    # This is not a cache restore path; never supply untrusted RPMs here.
     MODULE_SIGNING_CERT_FILE="${MODULE_SIGNING_CERT_FILE:-atomic-hat.der}"
-    test -s "${MODULE_SIGNING_KEY_FILE}"
     test -s "${MODULE_SIGNING_CERT_FILE}"
-    BUILD_ARGS=(
-        --secret "id=module_signing_key,src=${MODULE_SIGNING_KEY_FILE}"
-        --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}"
-    )
+    if [[ -n "${NVIDIA_ARTIFACT_DIR:-}" ]]; then
+        test -d "${NVIDIA_ARTIFACT_DIR}/rpms"
+        test -s "${NVIDIA_ARTIFACT_DIR}/cache-key.txt"
+        cmp "${MODULE_SIGNING_CERT_FILE}" "${NVIDIA_ARTIFACT_DIR}/public_key.der"
+        BUILD_ARGS=(
+            --skip-unused-stages=true
+            --build-context "nvidia-artifact=${NVIDIA_ARTIFACT_DIR}"
+        )
+    else
+        # Pass file paths only; Podman mounts their contents during the build.
+        : "${MODULE_SIGNING_KEY_FILE:?Set MODULE_SIGNING_KEY_FILE to your private signing key file}"
+        test -s "${MODULE_SIGNING_KEY_FILE}"
+        BUILD_ARGS=(
+            --secret "id=module_signing_key,src=${MODULE_SIGNING_KEY_FILE}"
+            --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}"
+        )
+    fi
     LABELS=()
     if [[ -z "$(git status -s)" ]]; then
         GIT_SHA=$(git rev-parse --short=12 HEAD)
