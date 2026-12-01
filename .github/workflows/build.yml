@@ -273,9 +273,34 @@ jobs:
           echo "NVIDIA_EXPECTED_CACHE_KEY=${expected_key}" >> "${GITHUB_ENV}"
           echo "NVIDIA_PREP_IMAGE=${prep_image}" >> "${GITHUB_ENV}"
 
-      # Compilation remains mandatory for now. Override the preparation
-      # stage with the exact local image whose identity we just read.
+      # Only trusted default-branch builds use the persistent release cache.
+      # No restore-keys: a different identity must never be used.
+      - name: Restore signed NVIDIA RPM cache
+        id: nvidia-cache
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/atomic-hat-nvidia-artifact
+          key: atomic-hat-nvidia-v1-${{ env.NVIDIA_EXPECTED_CACHE_KEY }}
+
+      - name: Authenticate cached NVIDIA artifacts
+        if: steps.nvidia-cache.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_dir="${RUNNER_TEMP}/atomic-hat-nvidia-artifact"
+          if ! bash build_files/nvidia-artifact.sh verify \
+            "${artifact_dir}" "${MODULE_SIGNING_CERT_FILE}" "${NVIDIA_EXPECTED_CACHE_KEY}"; then
+            echo '::error::Cached NVIDIA artifact failed authentication. Delete this cache entry before retrying.'
+            exit 1
+          fi
+          echo "NVIDIA_ARTIFACT_DIR=${artifact_dir}" >> "${GITHUB_ENV}"
+          echo 'NVIDIA cache hit: authenticated RPM; skipping compilation'
+
+      # Compile only on a miss or on a non-release build. The compiler
+      # consumes the exact prepared image whose identity we just read.
       - name: Build signed NVIDIA kernel modules
+        if: steps.nvidia-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -289,11 +314,14 @@ jobs:
             --tag "${IMAGE_NAME}:nvidia-builder-ci" .
 
       - name: Export freshly built NVIDIA artifacts
+        if: steps.nvidia-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           artifact_dir="${RUNNER_TEMP}/atomic-hat-nvidia-artifact"
+          # A non-exact or incomplete restore must not contribute any files.
+          rm -rf -- "${artifact_dir}"
           mkdir "${artifact_dir}"
           mkdir "${artifact_dir}/rpms"
           builder="$(podman create --entrypoint /bin/true "${IMAGE_NAME}:nvidia-builder-ci")"
@@ -427,6 +455,15 @@ jobs:
 
       # Build Image now builds final -> runtime-test, including all applications.
       # Do not build runtime-test a second time; that duplicated installation.
+
+      # Save only newly built artifacts after final runtime validation.
+      # Cache hits are immutable; never overwrite or re-sign restored RPMs.
+      - name: Save authenticated NVIDIA RPM cache
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.nvidia-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/atomic-hat-nvidia-artifact
+          key: atomic-hat-nvidia-v1-${{ env.NVIDIA_EXPECTED_CACHE_KEY }}
 
       - name: Remove module signing files
         if: always()
