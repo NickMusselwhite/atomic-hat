@@ -25,10 +25,11 @@ if [[ -z "${kernel}" || "${kernel}" == *$'\n'* ]]; then
     exit 1
 fi
 
-# Stock Kinoite does not enable RPM Fusion. Retain RPM signature checking.
-dnf5 install -y \
-    "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${fedora_version}.noarch.rpm" \
-    "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${fedora_version}.noarch.rpm"
+# Stock Kinoite does not enable RPM Fusion. Installing its release packages
+# straight from a URL would skip signature checks (DNF's localpkg_gpgcheck is
+# off by default), so enable-rpmfusion.sh first verifies them against pinned
+# RPM Fusion key fingerprints. See that script for the full explanation.
+bash /ctx/enable-rpmfusion.sh
 
 # Fail if matching headers are unavailable; retry with a newer base image.
 dnf5 install -y --setopt=install_weak_deps=False \
@@ -87,7 +88,9 @@ done
     sha256sum /usr/src/akmods/nvidia-kmod.latest | cut -d ' ' -f 1
     (
         cd /ctx
-        sha256sum nvidia-prep.sh build.sh
+        sha256sum nvidia-prep.sh build.sh enable-rpmfusion.sh
+        sha256sum keys/RPM-GPG-KEY-rpmfusion-free-fedora-2020
+        sha256sum keys/RPM-GPG-KEY-rpmfusion-nonfree-fedora-2020
         sha256sum system_files/etc/rpm/macros.nvidia-open
     )
 } > "${identity_dir}/candidate.txt"

@@ -101,13 +101,15 @@ jobs:
           # Check availability before the expensive NVIDIA compilation starts.
           # Use a disposable Fedora 45 container so these repository checks
           # cannot modify the GitHub runner or the final Atomic Hat image.
-          podman run --rm registry.fedoraproject.org/fedora:45 \
+          # build_files is mounted read-only so the check uses the same
+          # pinned-key RPM Fusion setup as the image build.
+          podman run --rm \
+            -v "${GITHUB_WORKSPACE}/build_files:/ctx:ro" \
+            registry.fedoraproject.org/fedora:45 \
             bash -euo pipefail -c '
-              # Stock Fedora does not enable RPM Fusion. Use the same
-              # repository-release packages as build_files/build.sh.
-              dnf5 install -y \
-                https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-45.noarch.rpm \
-                https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-45.noarch.rpm
+              # Stock Fedora does not enable RPM Fusion. Verify the release
+              # packages against the pinned key fingerprints, then install.
+              bash /ctx/enable-rpmfusion.sh
 
               # A successful repoquery alone does not prove a package exists:
               # it can exit successfully with zero matching packages.
