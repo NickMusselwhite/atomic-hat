@@ -5,7 +5,6 @@ export image_name := env_var("IMAGE_NAME")
 export repo_organization := env_var("REPO_ORGANIZATION")
 export image_desc := env_var("IMAGE_DESC")
 export default_tag := env_var("DEFAULT_TAG")
-export chunkah_image := env_var("CHUNKAH_IMAGE")
 
 [private]
 default:
@@ -124,12 +123,15 @@ rechunk $target_image=image_name $tag=default_tag:
     set -xeuo pipefail
 
     # chunkah reads the whole image and writes the one we publish, so it is
-    # pinned to an exact digest in image-template.env (CHUNKAH_IMAGE).
-    # Refuse to run an unpinned tag if that line is ever edited by mistake.
-    if [[ ! "${chunkah_image}" =~ @sha256:[0-9a-f]{64}$ ]]; then
-        echo "CHUNKAH_IMAGE must end in @sha256:<digest>, got: ${chunkah_image}" >&2
+    # pinned to an exact digest in tools/chunkah/Containerfile, where
+    # Dependabot can update it. Read the single FROM line and refuse anything
+    # that is not chunkah pinned to a digest.
+    chunkah_image="$(sed -n 's/^FROM[[:space:]]\{1,\}\([^[:space:]]*\)[[:space:]]*$/\1/p' tools/chunkah/Containerfile)"
+    if [[ ! "${chunkah_image}" =~ ^quay\.io/coreos/chunkah(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$ ]]; then
+        echo "tools/chunkah/Containerfile must contain one FROM quay.io/coreos/chunkah[:tag]@sha256:<digest>, got: ${chunkah_image}" >&2
         exit 1
     fi
+    echo "Rechunker: ${chunkah_image}"
 
     # You may run into space issues on github runners as we are making a
     # complete copy of the image, which likely has no shared layers, unless your
