@@ -21,6 +21,45 @@ runtime libraries. The CUDA version shown by `nvidia-smi` describes driver
 capability, not an installed toolkit. The NVIDIA Container Toolkit is also
 a separate addition if GPU containers will be used.
 
+## How RPM Fusion is trusted
+
+RPM Fusion is enabled by two small release packages that carry its `.repo`
+files and signing keys. Those keys then check every RPM Fusion package,
+including the NVIDIA driver, so the release packages are the root of trust.
+
+They are downloaded by URL, and DNF does not check signatures on URL or file
+packages by default (`localpkg_gpgcheck=0`). Instead of relying on that,
+[`build_files/enable-rpmfusion.sh`](../build_files/enable-rpmfusion.sh)
+does the following, and stops the build if any step fails:
+
+1. Checks that the committed keys in `build_files/keys/` have the pinned
+   full fingerprints written in the script.
+2. Downloads each release package over HTTPS only.
+3. Requires a valid signature from that repository's pinned key, checked
+   against a temporary RPM database that holds only that one key.
+4. Requires the expected package name, version and architecture.
+5. Imports the keys and installs the verified files, with DNF's own
+   local-package signature check turned on as well.
+
+The image build (both stages that use RPM Fusion) and the CI package
+availability check all call the same script.
+
+| Repository | Key file | Fingerprint |
+| --- | --- | --- |
+| Free | `RPM-GPG-KEY-rpmfusion-free-fedora-2020` | `E9A4 91A3 DE24 7814 E7E0 67EA E06F 8ECD D651 FF2E` |
+| Nonfree | `RPM-GPG-KEY-rpmfusion-nonfree-fedora-2020` | `79BD B88F 9BBF 7391 0FD4 095B 6A2A F961 9484 3C65` |
+
+The key files are byte-identical to the copies in RPM Fusion's release
+package sources, in Fedora's `distribution-gpg-keys` project, and on
+[rpmfusion.org/keys](https://rpmfusion.org/keys). To check them yourself:
+
+```bash
+gpg --show-keys build_files/keys/RPM-GPG-KEY-rpmfusion-*
+```
+
+If RPM Fusion changes keys, the build fails closed. Update the key files and
+the pinned fingerprints together, in one reviewed change.
+
 ## NVIDIA build
 
 The RPM macro in `system_files/etc/rpm/macros.nvidia-open` selects the open

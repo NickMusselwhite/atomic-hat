@@ -77,11 +77,13 @@ FROM ${KINOITE_BASE} AS runtime-test
 # build-stage mount instead of COPY. DNF can install it, but the original RPM
 # archive never enters a runtime image layer (or the final OCI image).
 # Its kernel-uname-r requirement must match this clean Kinoite base.
+# RPM Fusion is enabled by enable-rpmfusion.sh, which verifies the release
+# packages against pinned key fingerprints before installing them.
 RUN --mount=type=bind,from=nvidia-artifact,source=/rpms,target=/run/atomic-hat-nvidia-rpms,ro \
+    --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
-    dnf5 install -y \
-      https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-45.noarch.rpm \
-      https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-45.noarch.rpm && \
+    --mount=type=tmpfs,dst=/tmp \
+    bash /ctx/enable-rpmfusion.sh && \
     dnf5 install -y --exclude='kernel*' --setopt=install_weak_deps=False \
       /run/atomic-hat-nvidia-rpms/kmod-nvidia-*.rpm \
       xorg-x11-drv-nvidia \
