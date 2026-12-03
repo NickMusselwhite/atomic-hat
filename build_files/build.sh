@@ -5,18 +5,14 @@ set -euo pipefail
 test -s /run/secrets/module_signing_key
 test -s /run/secrets/module_signing_cert
 
-# Recover the prepared kernel and certificate identity across the stage boundary.
-identity=/usr/share/atomic-hat/build-artifacts/nvidia-identity/candidate.txt
-test -s "${identity}"
-kernel="$(sed -n 's/^kernel=//p' "${identity}")"
+# Build for the kernel IN the image (never uname -r, the CI runner's kernel).
+# nvidia-prep.sh installed exactly one kernel-core with matching headers.
+kernel="$(rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n')"
 test -n "${kernel}"
 [[ "${kernel}" != *$'\n'* ]]
-expected_certificate="$(sed -n 's/^certificate-sha256=//p' "${identity}")"
-test "${expected_certificate}" = "$(sha256sum /run/secrets/module_signing_cert | cut -d ' ' -f 1)"
 
 # RPM scriptlets alone do not reliably build akmods in an OCI build. Build
 # as an unprivileged user, then install the generated kmod RPM as root.
-test "$(rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n')" = "${kernel}"
 test -f "/usr/src/kernels/${kernel}/Makefile"
 test -r /usr/src/akmods/nvidia-kmod.latest
 getent passwd akmods >/dev/null

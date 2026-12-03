@@ -17,7 +17,6 @@ COPY cosign*.pub /signing-keys/
 
 # Base Image
 FROM ${KINOITE_BASE} AS nvidia-prep
-ARG KINOITE_BASE
 ## Other possible base images include:
 # FROM ghcr.io/ublue-os/bazzite:testing
 # FROM ghcr.io/ublue-os/aurora:stable
@@ -43,16 +42,16 @@ ARG KINOITE_BASE
 # Allow third-party RPMs such as 1Password to install into /opt.
 RUN if [ -L /opt ]; then rm /opt; fi && mkdir -p /opt
 
-# Resolve NVIDIA dependencies and record the build identity without the
-# private release signing key. The public certificate is needed for its hash.
+# Install the NVIDIA build dependencies. No signing key is mounted here.
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
-    --mount=type=secret,id=module_signing_cert \
     --mount=type=cache,dst=/var/cache \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
     bash /ctx/nvidia-prep.sh
 
-# Compile and sign using the exact prepared package environment.
+# Compile and sign the module. This is the only step that sees the private
+# key, and this stage is never shipped: the runtime below starts again from
+# a fresh Kinoite base and receives only the signed RPM and the certificate.
 FROM nvidia-prep AS nvidia-builder
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=secret,id=module_signing_key \
@@ -66,13 +65,6 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 ## Verify final image and contents are correct.
 RUN bootc container lint
 
-# Default artifact source for direct/local builds. CI overrides this named
-# stage with an explicit local build context exported from its fresh builder.
-FROM scratch AS nvidia-artifact
-COPY --from=nvidia-builder /usr/share/atomic-hat/build-artifacts/nvidia/ /rpms/
-COPY --from=nvidia-builder /etc/pki/akmods/certs/public_key.der /public_key.der
-COPY --from=nvidia-builder /usr/share/atomic-hat/build-artifacts/nvidia-identity/cache-key.txt /cache-key.txt
-
 # Build the clean runtime separately from NVIDIA compilation.
 # Use a fresh Kinoite base so NVIDIA cannot rely on the builder's toolchain.
 FROM ${KINOITE_BASE} AS runtime-test
@@ -83,7 +75,7 @@ FROM ${KINOITE_BASE} AS runtime-test
 # Its kernel-uname-r requirement must match this clean Kinoite base.
 # RPM Fusion is enabled by enable-rpmfusion.sh, which verifies the release
 # packages against pinned key fingerprints before installing them.
-RUN --mount=type=bind,from=nvidia-artifact,source=/rpms,target=/run/atomic-hat-nvidia-rpms,ro \
+RUN --mount=type=bind,from=nvidia-builder,source=/usr/share/atomic-hat/build-artifacts/nvidia,target=/run/atomic-hat-nvidia-rpms,ro \
     --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
     --mount=type=tmpfs,dst=/tmp \
@@ -95,11 +87,11 @@ RUN --mount=type=bind,from=nvidia-artifact,source=/rpms,target=/run/atomic-hat-n
       xorg-x11-drv-nvidia-power
 
 # Carry only the exact public certificate from the NVIDIA builder into
-# the clean runtime. This certificate was used to verify the signed kmod RPM;
-# it cannot drift from the module signer if a builder layer is cached.
+# the clean runtime. build.sh used this certificate to verify every module
+# signature, so it is the one to enroll in MOK.
 # Keep it under image-managed /usr so it survives bootc deployment updates.
 # No NVIDIA signing private key is copied into the runtime.
-COPY --from=nvidia-artifact /public_key.der /usr/share/atomic-hat/certs/nvidia-module-signing.der
+COPY --from=nvidia-builder /etc/pki/akmods/certs/public_key.der /usr/share/atomic-hat/certs/nvidia-module-signing.der
 
 # Install the full Atomic Hat desktop application set into the clean runtime.
 # Use the same installer as the existing builder; do not duplicate its list.
