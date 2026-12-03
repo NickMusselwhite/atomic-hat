@@ -1,0 +1,11 @@
+# Pin for the chunkah rechunker used by `just rechunk`. This file is never
+# built: the Justfile reads the image reference from the FROM line below.
+#
+# It is a Containerfile only so that Dependabot (.github/dependabot.yml,
+# "docker" ecosystem) can see it. Dependabot opens a PR when chunkah
+# publishes a new release, updating the tag and the @sha256 digest together.
+#
+# Why a digest: chunkah reads the whole finished image and writes the one
+# that is signed and published. A tag such as ":v0.7.1" could be repointed
+# at different bytes; the digest names exactly one image.
+FROM quay.io/coreos/chunkah:v0.7.1@sha256:71e593421c5de7dcc7c8c5c50e98d3bac572055a76f399f61a491d123c20a523

@@ -20,9 +20,11 @@ The Containerfile has no default base, so a build cannot silently fall
 back to the moving `:45` tag. To rebuild against a specific older base,
 export `KINOITE_BASE=quay.io/fedora/fedora-kinoite@sha256:<digest>` first.
 
-The rechunker is pinned too: `CHUNKAH_IMAGE` in
-[`image-template.env`](./image-template.env) is an exact digest, and
-`just rechunk` refuses to run it without one.
+The rechunker is pinned too: the single `FROM` line in
+[`tools/chunkah/Containerfile`](./tools/chunkah/Containerfile) names an exact
+digest, and `just rechunk` refuses to run without one. Dependabot opens a pull
+request when chunkah or a GitHub Action used by the workflows has a new
+release.
 
 The Containerfile builds the NVIDIA kernel module in two separate stages
 so that nothing used to build it ships in the image:

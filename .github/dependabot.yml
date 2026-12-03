@@ -1,11 +1,18 @@
-# To get started with Dependabot version updates, you'll need to specify which
-# package ecosystems to update and where the package manifests are located.
-# Please see the documentation for all configuration options:
-# https://docs.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
+# Dependabot opens pull requests when something this repository pins has a
+# new release. It is GitHub's own service: nothing to install, and no
+# third-party app gets write access to the repository.
 
 version: 2
 updates:
+  # Actions used by the workflows, pinned to commit SHAs in .github/workflows.
   - package-ecosystem: "github-actions"
     directory: "/"
+    schedule:
+      interval: "weekly"
+
+  # The chunkah rechunker, pinned (tag and digest) in
+  # tools/chunkah/Containerfile and read by `just rechunk`.
+  - package-ecosystem: "docker"
+    directory: "/tools/chunkah"
     schedule:
       interval: "weekly"
