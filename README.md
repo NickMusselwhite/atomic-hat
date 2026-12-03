@@ -9,7 +9,7 @@ After a successful build on `main`, the published image will be
 `ghcr.io/nickmusselwhite/atomic-hat:latest`. Pull requests build without
 publishing.
 
-## NVIDIA build and cache
+## NVIDIA build
 
 CI pins the Kinoite base digest during kernel preflight, and a local
 `just build` pins it the same way: both run
@@ -26,27 +26,26 @@ disk-image builder (`BIB_IMAGE`) are set to exact digests in
 Justfile read; recipes refuse to run them without a digest. Renovate
 proposes digest updates as pull requests.
 
-NVIDIA preparation
-installs matching build dependencies and records a conservative fingerprint
-of the base, kernel, installed RPM inventory, NVIDIA source, build scripts,
-effective RPM configuration and public signing certificate.
+The Containerfile builds the NVIDIA kernel module in two separate stages
+so that nothing used to build it ships in the image:
 
-Default-branch builds restore only the exact matching signed RPM cache.
-On a hit, the artifact manifest and certificate are authenticated before
-installation; on a miss, the prepared image is used to compile and sign
-the modules. Only freshly built, verified artifacts are saved. Pull
-requests use temporary signing keys and do not use the release cache.
+1. **`nvidia-prep` and `nvidia-builder`** start from the pinned Kinoite
+   base, add RPM Fusion, the matching `kernel-devel` and the akmods
+   toolchain, then compile the open NVIDIA module as an unprivileged user and
+   sign it with the module signing key. The key is mounted only for that one
+   step, as a Podman build secret. `build_files/build.sh` then checks that
+   every module is signed by the expected certificate, matches the kernel
+   and driver version, and needs no build tools at runtime.
+2. **`runtime-test` (the published image)** starts again from a fresh copy
+   of the same base. It installs the signed module RPM through a temporary
+   read-only mount and copies in the public certificate only. The compiler,
+   the kernel headers and the private key never enter it, which
+   `build_files/validate-final.sh` checks.
 
-The desktop image is built separately from the clean pinned Kinoite base.
-It receives the signed RPM through an ephemeral mount and the public
-certificate, not the compiler or private signing key. The final runtime
-and rechunked image are checked before publication.
-
-Preparation still runs on cache hits. This intentionally favors a simple,
-conservative identity based on the actual installed build environment
-over predicting it from repository metadata. The metadata-only resolver
-experiment in [PR #44](https://github.com/NickMusselwhite/atomic-hat/pull/44)
-is not part of the production build.
+CI runs the same `just build` as a local build, every time from scratch.
+Pull requests use a throwaway signing key and never publish. Compiling the
+module takes about a minute and a half, so there is no cache of built
+modules to trust or keep in sync.
 
 ## First switch from stock Fedora Kinoite
 

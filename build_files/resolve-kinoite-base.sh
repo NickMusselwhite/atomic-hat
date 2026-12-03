@@ -7,7 +7,7 @@
 #
 # CI's kernel preflight and the local `just build` both call this script, so
 # the tag is resolved the same way in both places and the NVIDIA kernel check,
-# the NVIDIA cache identity and the final image all refer to one exact base.
+# the NVIDIA module build and the final image all refer to one exact base.
 #
 # Output (stdout, one line): quay.io/fedora/fedora-kinoite@sha256:<64 hex>
 # Runs on the build host, not inside the image. Requires skopeo, which is

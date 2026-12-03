@@ -100,27 +100,18 @@ build $target_image=image_name $tag=default_tag:
 
     set -euox pipefail
 
-    # CI supplies authenticated fresh or cached NVIDIA artifacts.
-    # The ordinary local build retains the existing in-Containerfile builder.
+    # The NVIDIA module is compiled and signed inside the build (Containerfile
+    # stage nvidia-builder). Pass file paths only; Podman mounts their
+    # contents as build secrets, so the key never enters an image layer.
+    # CI uses this same recipe, with a throwaway key for pull requests.
     MODULE_SIGNING_CERT_FILE="${MODULE_SIGNING_CERT_FILE:-atomic-hat.der}"
     test -s "${MODULE_SIGNING_CERT_FILE}"
-    if [[ -n "${NVIDIA_ARTIFACT_DIR:-}" ]]; then
-        : "${NVIDIA_EXPECTED_CACHE_KEY:?Set the independently expected NVIDIA cache key}"
-        bash build_files/nvidia-artifact.sh verify \
-            "${NVIDIA_ARTIFACT_DIR}" "${MODULE_SIGNING_CERT_FILE}" "${NVIDIA_EXPECTED_CACHE_KEY}"
-        BUILD_ARGS=(
-            --skip-unused-stages=true
-            --build-context "nvidia-artifact=${NVIDIA_ARTIFACT_DIR}"
-        )
-    else
-        # Pass file paths only; Podman mounts their contents during the build.
-        : "${MODULE_SIGNING_KEY_FILE:?Set MODULE_SIGNING_KEY_FILE to your private signing key file}"
-        test -s "${MODULE_SIGNING_KEY_FILE}"
-        BUILD_ARGS=(
-            --secret "id=module_signing_key,src=${MODULE_SIGNING_KEY_FILE}"
-            --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}"
-        )
-    fi
+    : "${MODULE_SIGNING_KEY_FILE:?Set MODULE_SIGNING_KEY_FILE to your private signing key file}"
+    test -s "${MODULE_SIGNING_KEY_FILE}"
+    BUILD_ARGS=(
+        --secret "id=module_signing_key,src=${MODULE_SIGNING_KEY_FILE}"
+        --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}"
+    )
     # Always build FROM an exact Kinoite digest, never the moving ":45" tag.
     # CI passes the digest its kernel preflight checked. A local build
     # resolves ":45" with the same script CI uses, so both pin the same way.

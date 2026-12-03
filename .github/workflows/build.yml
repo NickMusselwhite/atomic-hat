@@ -263,101 +263,9 @@ jobs:
           echo "MODULE_SIGNING_KEY_FILE=${signing_dir}/module.key" >> "${GITHUB_ENV}"
           echo "MODULE_SIGNING_CERT_FILE=${GITHUB_WORKSPACE}/atomic-hat.der" >> "${GITHUB_ENV}"
 
-      # Resolve build inputs once without the private signing key. The key
-      # comes from this freshly prepared image, never from a restored RPM.
-      - name: Prepare NVIDIA build environment and cache identity
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "${KINOITE_BASE}" =~ ^quay\.io/fedora/fedora-kinoite@sha256:[0-9a-f]{64}$ ]]
-          prep_image="localhost/${IMAGE_NAME}:nvidia-prep-ci"
-          podman build --no-cache --layers=true --pull=newer --target nvidia-prep \
-            --build-arg "KINOITE_BASE=${KINOITE_BASE}" \
-            --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}" \
-            --file Containerfile --tag "${prep_image}" .
-          expected_key="$(podman run --rm --pull=never --entrypoint /usr/bin/cat \
-            "${prep_image}" /usr/share/atomic-hat/build-artifacts/nvidia-identity/cache-key.txt)"
-          [[ "${expected_key}" =~ ^[0-9a-f]{64}$ ]]
-          echo "Expected NVIDIA cache key: ${expected_key}"
-          echo "NVIDIA_EXPECTED_CACHE_KEY=${expected_key}" >> "${GITHUB_ENV}"
-          echo "NVIDIA_PREP_IMAGE=${prep_image}" >> "${GITHUB_ENV}"
-
-      # Only trusted default-branch builds use the persistent release cache.
-      # No restore-keys: a different identity must never be used.
-      - name: Restore signed NVIDIA RPM cache
-        id: nvidia-cache
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/atomic-hat-nvidia-artifact
-          key: atomic-hat-nvidia-v1-${{ env.NVIDIA_EXPECTED_CACHE_KEY }}
-
-      - name: Authenticate cached NVIDIA artifacts
-        if: steps.nvidia-cache.outputs.cache-hit == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          artifact_dir="${RUNNER_TEMP}/atomic-hat-nvidia-artifact"
-          if ! bash build_files/nvidia-artifact.sh verify \
-            "${artifact_dir}" "${MODULE_SIGNING_CERT_FILE}" "${NVIDIA_EXPECTED_CACHE_KEY}"; then
-            echo '::error::Cached NVIDIA artifact failed authentication. Delete this cache entry before retrying.'
-            exit 1
-          fi
-          echo "NVIDIA_ARTIFACT_DIR=${artifact_dir}" >> "${GITHUB_ENV}"
-          echo 'NVIDIA cache hit: authenticated RPM; skipping compilation'
-
-      # Compile only on a miss or on a non-release build. The compiler
-      # consumes the exact prepared image whose identity we just read.
-      - name: Build signed NVIDIA kernel modules
-        if: steps.nvidia-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          podman build --no-cache --layers=true --pull=never --skip-unused-stages=true \
-            --target nvidia-builder \
-            --build-arg "KINOITE_BASE=${KINOITE_BASE}" \
-            --build-context "nvidia-prep=container-image://${NVIDIA_PREP_IMAGE}" \
-            --secret "id=module_signing_key,src=${MODULE_SIGNING_KEY_FILE}" \
-            --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}" \
-            --file Containerfile \
-            --tag "${IMAGE_NAME}:nvidia-builder-ci" .
-
-      - name: Export freshly built NVIDIA artifacts
-        if: steps.nvidia-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          artifact_dir="${RUNNER_TEMP}/atomic-hat-nvidia-artifact"
-          # A non-exact or incomplete restore must not contribute any files.
-          rm -rf -- "${artifact_dir}"
-          mkdir "${artifact_dir}"
-          mkdir "${artifact_dir}/rpms"
-          builder="$(podman create --entrypoint /bin/true "${IMAGE_NAME}:nvidia-builder-ci")"
-          trap 'podman rm "${builder}" >/dev/null' EXIT
-          podman cp "${builder}:/usr/share/atomic-hat/build-artifacts/nvidia/." "${artifact_dir}/rpms/"
-          podman cp "${builder}:/etc/pki/akmods/certs/public_key.der" "${artifact_dir}/public_key.der"
-          podman cp "${builder}:/usr/share/atomic-hat/build-artifacts/nvidia-identity/cache-key.txt" "${artifact_dir}/cache-key.txt"
-          cmp "${MODULE_SIGNING_CERT_FILE}" "${artifact_dir}/public_key.der"
-          grep -Exq '[0-9a-f]{64}' "${artifact_dir}/cache-key.txt"
-          shopt -s nullglob
-          rpms=("${artifact_dir}"/rpms/kmod-nvidia-*.rpm)
-          test "${#rpms[@]}" -gt 0
-          for package in "${rpms[@]}"; do
-            test -f "${package}"
-            test -s "${package}"
-          done
-          echo "Exported ${#rpms[@]} freshly compiled NVIDIA RPM(s)"
-          # Only sign artifacts from the freshly verified builder in this run.
-          # The manifest covers the entire RPM, including headers and scriptlets.
-          cmp <(printf '%s\n' "${NVIDIA_EXPECTED_CACHE_KEY}") "${artifact_dir}/cache-key.txt"
-          bash build_files/nvidia-artifact.sh manifest "${artifact_dir}" > "${artifact_dir}/manifest.txt"
-          openssl dgst -sha256 -sign "${MODULE_SIGNING_KEY_FILE}" -passin pass: \
-            -out "${artifact_dir}/manifest.sig" "${artifact_dir}/manifest.txt"
-          bash build_files/nvidia-artifact.sh verify \
-            "${artifact_dir}" "${MODULE_SIGNING_CERT_FILE}" "${NVIDIA_EXPECTED_CACHE_KEY}"
-          echo "NVIDIA_ARTIFACT_DIR=${artifact_dir}" >> "${GITHUB_ENV}"
-
+      # Compiles and signs the NVIDIA module in a builder stage, then builds
+      # the clean runtime from a fresh base (see the Containerfile). Same
+      # recipe as a local build; the signing files come from the step above.
       - name: Build final Atomic Hat desktop image
         id: build-image
         shell: bash
@@ -366,6 +274,13 @@ jobs:
           just build \
             "${IMAGE_NAME}" \
             "${DEFAULT_TAG}"
+
+      # The private key is only needed by the build above; delete it before
+      # anything else runs, even if the build failed.
+      - name: Remove module signing files
+        if: always()
+        shell: bash
+        run: rm -rf "${RUNNER_TEMP}/atomic-hat-signing"
 
       # Existing Containerfile lint may print warnings without failing. Reject
       # unresolved warnings in the assembled final image before rechunking.
@@ -404,26 +319,6 @@ jobs:
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "Image version: ${version}"
           echo "Git revision: ${revision}"
-
-      # The Containerfile has validated the complete runtime, and the workflow
-      # has required warning-free lint. Save only freshly built artifacts.
-      # Cache hits are immutable; never overwrite or re-sign restored RPMs.
-      - name: Save authenticated NVIDIA RPM cache
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.nvidia-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/atomic-hat-nvidia-artifact
-          key: atomic-hat-nvidia-v1-${{ env.NVIDIA_EXPECTED_CACHE_KEY }}
-
-      - name: Remove module signing files
-        if: always()
-        shell: bash
-        run: rm -rf "${RUNNER_TEMP}/atomic-hat-signing"
-
-      - name: Remove temporary NVIDIA artifacts
-        if: always()
-        shell: bash
-        run: rm -rf "${RUNNER_TEMP}/atomic-hat-nvidia-artifact"
 
       # Rechunk the validated runtime before publication.
       - name: Rechunk with Chunkah
