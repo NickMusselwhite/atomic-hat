@@ -27,7 +27,8 @@ env:
   IMAGE_NAME: ${{ github.event.repository.name }} # output of build.yml, keep in sync
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
   DEFAULT_TAG: "latest"
-  BIB_IMAGE: "quay.io/centos-bootc/bootc-image-builder:latest"
+  # BIB_IMAGE is read from image-template.env after checkout, so the disk
+  # builder digest is pinned in one place for CI and local builds.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
@@ -76,6 +77,21 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Use the digest-pinned bootc-image-builder from image-template.env.
+      # Only the BIB_IMAGE line is read (the file is not sourced), and the
+      # value must end in an exact @sha256 digest or the job stops here.
+      - name: Read pinned disk-image builder
+        shell: bash
+        run: |
+          set -euo pipefail
+          bib_image="$(sed -n 's/^BIB_IMAGE="\([^"]*\)"$/\1/p' image-template.env)"
+          if [[ ! "${bib_image}" =~ ^quay\.io/centos-bootc/bootc-image-builder(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error title=Unpinned builder::BIB_IMAGE in image-template.env must be pinned to a digest"
+            exit 1
+          fi
+          echo "Disk-image builder: ${bib_image}"
+          echo "BIB_IMAGE=${bib_image}" >> "${GITHUB_ENV}"
 
       - name: Build disk images
         id: build

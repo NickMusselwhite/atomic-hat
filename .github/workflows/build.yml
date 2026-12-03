@@ -32,6 +32,12 @@ jobs:
       contents: read
 
     steps:
+      # Needed only for build_files/resolve-kinoite-base.sh below.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       - name: Install Skopeo
         run: |
           sudo apt-get update
@@ -43,10 +49,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          digest="$(skopeo inspect --format '{{.Digest}}' \
-            docker://quay.io/fedora/fedora-kinoite:45)"
-          [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
-          base_image="quay.io/fedora/fedora-kinoite@${digest}"
+          # Pin ":45" to one digest with the same script `just build` uses
+          # locally. Every later job receives this exact digest, so the
+          # kernel checked here is the kernel the modules are built against.
+          base_image="$(bash build_files/resolve-kinoite-base.sh)"
+          [[ "${base_image}" =~ ^quay\.io/fedora/fedora-kinoite@sha256:[0-9a-f]{64}$ ]]
           kernel="$(skopeo inspect --config "docker://${base_image}" |
             jq -er '.config.Labels["ostree.linux"]')"
 
