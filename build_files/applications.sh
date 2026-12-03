@@ -1,6 +1,19 @@
 #!/bin/bash
 set -euo pipefail
 
+# trust_pinned_repo_key and require_package_signed_by, explained in that file
+# and in docs/third-party-repos.md.
+# shellcheck source=build_files/repo-keys.sh
+source "$(dirname "${BASH_SOURCE[0]}")/repo-keys.sh"
+
+# Full fingerprints of the committed repository signing keys. Check a new value
+# against the vendor's own published fingerprint before changing it here; the
+# sources used are listed in docs/third-party-repos.md.
+#   1Password:  "Code signing for 1Password <codesign@1password.com>"
+#   LizardByte: "Cloudsmith Package (lizardbyte/beta) <support@cloudsmith.io>"
+onepassword_fingerprint=3FEF9748469ADBE15DA7CA80AC2D62742012EA22
+lizardbyte_beta_fingerprint=32AF011D35AB38BA5793DB9CAD215768C64C6220
+
 # Steam and gaming utilities
 dnf5 install -y --setopt=install_weak_deps=False \
     steam \
@@ -58,8 +71,12 @@ for spec in 'onepassword:1500' 'onepassword-cli:1600' 'onepassword-mcp:1700'; do
 done
 
 # Let the official RPM configure the helpers and their permission bits.
-rpm --import /etc/pki/rpm-gpg/1password.asc
+# The repository key must match the pin before DNF may use it, and the
+# installed package must turn out to be signed by that key.
+trust_pinned_repo_key /etc/pki/rpm-gpg/1password.asc \
+    "${onepassword_fingerprint}" /etc/yum.repos.d/1password.repo
 dnf5 install -y 1password
+require_package_signed_by 1password "${onepassword_fingerprint}"
 
 # Verify the official RPM's security-sensitive helper permissions.
 # The RPM post-install script sets these; do not modify them here.
@@ -122,7 +139,9 @@ dnf5 install -y --setopt=install_weak_deps=False \
     virtiofsd \
     freerdp
 
-# Sunshine — official LizardByte beta Cloudsmith RPM repository
-rpm --import /etc/pki/rpm-gpg/lizardbyte-beta.asc
-
+# Sunshine — official LizardByte beta Cloudsmith RPM repository.
+# Same checks as 1Password: pinned key, safe .repo settings, signed package.
+trust_pinned_repo_key /etc/pki/rpm-gpg/lizardbyte-beta.asc \
+    "${lizardbyte_beta_fingerprint}" /etc/yum.repos.d/lizardbyte-beta.repo
 dnf5 install -y --setopt=install_weak_deps=False Sunshine
+require_package_signed_by Sunshine "${lizardbyte_beta_fingerprint}"

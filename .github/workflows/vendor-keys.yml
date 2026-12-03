@@ -1,0 +1,34 @@
+---
+# Check the pinned 1Password and LizardByte repository keys against what the
+# vendors publish. Explained in docs/third-party-repos.md.
+name: Check vendor repository keys
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'system_files/etc/pki/rpm-gpg/**'
+      - 'system_files/etc/yum.repos.d/**'
+      - 'build_files/applications.sh'
+      - 'build_files/repo-keys.sh'
+      - 'tools/check-vendor-keys.sh'
+      - '.github/workflows/vendor-keys.yml'
+  schedule:
+    - cron: '17 9 * * 1'  # Mondays 09:17 UTC: notice a vendor key rotation early
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Compare pinned keys with vendor sources
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check vendor keys
+        run: bash tools/check-vendor-keys.sh
