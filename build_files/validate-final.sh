@@ -21,7 +21,7 @@ fi
 # The runtime must contain the *same* public certificate that the builder
 # used to verify the module signatures cryptographically. We copy it from
 # the NVIDIA artifact and check its identity against the installed modules.
-# Full PKCS#7/CMS signature verification remains in build_files/build.sh.
+# Full PKCS#7/CMS signature verification remains in build_files/nvidia-build.sh.
 certificate=/usr/share/atomic-hat/certs/nvidia-module-signing.der
 if [[ ! -s "$certificate" ]]; then
     echo "Missing NVIDIA module public certificate: $certificate" >&2

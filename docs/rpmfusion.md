@@ -113,7 +113,11 @@ the key matches the certificate, signs through RPM's existing hook before
 module compression, and cryptographically verifies every packaged NVIDIA
 module against that certificate. A signing failure stops the build.
 The private key is used only on temporary mounts; the image retains the
-public certificate at `/etc/pki/akmods/certs/public_key.der`.
+public certificate at `/usr/share/atomic-hat/certs/nvidia-module-signing.der`.
+(Older images also had a copy at `/etc/pki/akmods/certs/public_key.der`,
+from the `akmods` package. The published image no longer contains `akmods`,
+so do not rely on that path: it may linger in `/etc` on an upgraded system
+but is absent on a fresh install.)
 
 PRs and builds from non-default branches generate a temporary test key to
 exercise the same signing checks without using the release key. They do
@@ -122,7 +126,7 @@ not publish an image. Do not enroll their temporary test certificates.
 On the target machine, enroll the **release** certificate once:
 
 ```sh
-sudo mokutil --import /etc/pki/akmods/certs/public_key.der
+sudo mokutil --import /usr/share/atomic-hat/certs/nvidia-module-signing.der
 ```
 
 Choose a temporary enrollment password, reboot through Fedora's signed
@@ -134,7 +138,7 @@ After enrollment and reboot, confirm:
 
 ```sh
 mokutil --sb-state
-mokutil --test-key /etc/pki/akmods/certs/public_key.der
+mokutil --test-key /usr/share/atomic-hat/certs/nvidia-module-signing.der
 modinfo -F signer nvidia
 ```
 
