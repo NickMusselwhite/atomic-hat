@@ -3,7 +3,7 @@
 set -euo pipefail
 
 # Install everything needed to compile the NVIDIA kernel module, but do not
-# compile it yet. build.sh compiles and signs it in the next stage, which is
+# compile it yet. nvidia-build.sh compiles and signs it in the next stage, which is
 # the only step that receives the private signing key.
 
 # Select the open NVIDIA module independently of the CI runner's hardware.

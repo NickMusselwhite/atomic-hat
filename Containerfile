@@ -15,32 +15,8 @@ COPY system_files /system_files
 # (docs/image-signatures.md). Installed by install-signature-policy.sh.
 COPY cosign*.pub /signing-keys/
 
-# Base Image
+# Stage 1: NVIDIA build environment. Never shipped; see Stage 2.
 FROM ${KINOITE_BASE} AS nvidia-prep
-## Other possible base images include:
-# FROM ghcr.io/ublue-os/bazzite:testing
-# FROM ghcr.io/ublue-os/aurora:stable
-# FROM ghcr.io/ublue-os/bluefin-nvidia-open:stable
-# 
-# ... and so on, here are more base images
-# Universal Blue Images: https://github.com/orgs/ublue-os/packages
-# Fedora base image: quay.io/fedora/fedora-bootc:44
-# CentOS base images: quay.io/centos-bootc/centos-bootc:stream10
-
-### [IM]MUTABLE /opt
-## Some bootable images, like Fedora, have /opt symlinked to /var/opt, in order to
-## make it mutable/writable for users. However, some packages write files to this directory,
-## thus its contents might be wiped out when bootc deploys an image, making it troublesome for
-## some packages. Eg, google-chrome, docker-desktop.
-##
-## Uncomment the following line if one desires to make /opt immutable and be able to be used
-## by the package manager.
-
-# RUN rm /opt && mkdir /opt
-
-### Image-managed /opt
-# Allow third-party RPMs such as 1Password to install into /opt.
-RUN if [ -L /opt ]; then rm /opt; fi && mkdir -p /opt
 
 # Install the NVIDIA build dependencies. No signing key is mounted here.
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
@@ -59,15 +35,11 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
-    bash /ctx/build.sh
+    bash /ctx/nvidia-build.sh
 
-### LINTING
-## Verify final image and contents are correct.
-RUN bootc container lint
-
-# Build the clean runtime separately from NVIDIA compilation.
-# Use a fresh Kinoite base so NVIDIA cannot rely on the builder's toolchain.
-FROM ${KINOITE_BASE} AS runtime-test
+# Stage 2: the published image. Built from a fresh Kinoite base so it cannot
+# rely on, or ship, anything from the NVIDIA builder's toolchain.
+FROM ${KINOITE_BASE} AS runtime
 
 # Use the signed RPM exported by the NVIDIA builder through an ephemeral
 # build-stage mount instead of COPY. DNF can install it, but the original RPM
@@ -87,15 +59,16 @@ RUN --mount=type=bind,from=nvidia-builder,source=/usr/share/atomic-hat/build-art
       xorg-x11-drv-nvidia-power
 
 # Carry only the exact public certificate from the NVIDIA builder into
-# the clean runtime. build.sh used this certificate to verify every module
+# the clean runtime. nvidia-build.sh used this certificate to verify every module
 # signature, so it is the one to enroll in MOK.
 # Keep it under image-managed /usr so it survives bootc deployment updates.
 # No NVIDIA signing private key is copied into the runtime.
 COPY --from=nvidia-builder /etc/pki/akmods/certs/public_key.der /usr/share/atomic-hat/certs/nvidia-module-signing.der
 
 # Install the full Atomic Hat desktop application set into the clean runtime.
-# Use the same installer as the existing builder; do not duplicate its list.
-# Also make /opt image-managed, as the working image does for 1Password.
+# Fedora links /opt to /var/opt (user data that bootc never updates). Make it
+# a real, image-managed directory so third-party RPMs such as 1Password can
+# install into it and be replaced on every upgrade.
 RUN if [ -L /opt ]; then rm /opt; fi && mkdir -p /opt
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
@@ -132,4 +105,4 @@ RUN bootc container lint
 
 # The distributable image is the clean runtime, not the NVIDIA builder.
 # Pull request workflows validate it without publishing to GHCR.
-FROM runtime-test AS final
+FROM runtime AS final

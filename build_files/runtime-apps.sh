@@ -9,8 +9,8 @@ set -euo pipefail
 # 1Password group reservations, and other system customizations.
 cp -avf /ctx/system_files/. /
 
-# Match the codecs and Mesa replacements performed by the existing build.
-# Keep these operations before applications.sh, just as in build.sh.
+# Swap Fedora's restricted FFmpeg and Mesa builds for RPM Fusion's full ones.
+# Do this before applications.sh so its packages resolve against them.
 if rpm -q ffmpeg-free >/dev/null 2>&1; then
     dnf5 swap -y --allowerasing ffmpeg-free ffmpeg
 else
@@ -24,13 +24,10 @@ else
     dnf5 install -y mesa-vulkan-drivers-freeworld
 fi
 
-# tmux is presently installed by build.sh alongside the NVIDIA drivers.
-# It is a runtime utility, not part of compiling NVIDIA.
 dnf5 install -y --setopt=install_weak_deps=False tmux
 
-# Reuse the exact application installer from the known-good image. This
-# includes Steam, 32-bit NVIDIA libraries, Zoom, 1Password, Sunshine,
-# virtualization tools, shell utilities, and their existing security checks.
+# Desktop applications: Steam, 32-bit NVIDIA libraries, Zoom, 1Password,
+# Sunshine, virtualization tools and shell utilities, with their security checks.
 bash /ctx/applications.sh
 systemctl enable podman.socket
 
@@ -42,7 +39,7 @@ grep -q 'h264_nvenc' /tmp/atomic-hat-encoders.txt
 rm -f /tmp/atomic-hat-encoders.txt
 echo 'PASS: required FFmpeg encoders are available'
 
-# Avoid leaving DNF transient files and logs in the experimental runtime.
+# Avoid leaving DNF transient files and logs in the runtime image.
 dnf5 clean all
 rm -rf -- /run/dnf /run/akmods /run/gluster /run/selinux-policy
 rm -f -- /var/log/dnf5.log

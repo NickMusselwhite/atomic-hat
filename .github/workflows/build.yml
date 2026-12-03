@@ -17,7 +17,7 @@ env:
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}-${{ inputs.brand_name}}-${{ inputs.stream_name }}
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
   cancel-in-progress: true
 
 
@@ -149,7 +149,7 @@ jobs:
 
               echo "MATCHING NVIDIA VERSION(S): ${matching_versions}"
 
-              # Ask DNF to resolve the same NVIDIA package set as build.sh,
+              # Ask DNF to resolve the same NVIDIA package set as the image build,
               # without downloading or installing the driver. --assumeno shows
               # the transaction, then intentionally declines it.
               #

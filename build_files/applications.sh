@@ -34,7 +34,7 @@ rm -rf "${zoom_dir}"
 trap - EXIT
 
 # 1Password — create the reserved groups before RPM scriptlets execute.
-# Persistent declarations are copied from system_files by build.sh.
+# Persistent declarations are copied from system_files by runtime-apps.sh.
 sysusers_config=/usr/lib/sysusers.d/atomic-hat-1password.conf
 test -s "${sysusers_config}"
 
