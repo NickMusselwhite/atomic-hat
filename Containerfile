@@ -1,4 +1,10 @@
-ARG KINOITE_BASE=quay.io/fedora/fedora-kinoite:45
+# Fedora Kinoite base, always given as an exact digest:
+#   quay.io/fedora/fedora-kinoite@sha256:<64 hex characters>
+# There is deliberately no default. A default tag such as ":45" would let a
+# plain `podman build` silently use whatever image the tag points at today.
+# `just build` fills this in from build_files/resolve-kinoite-base.sh, the
+# same script CI uses, and rejects anything that is not a digest.
+ARG KINOITE_BASE
 
 # Allow build scripts to be referenced without being copied into the final image
 FROM scratch AS ctx

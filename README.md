@@ -11,7 +11,22 @@ publishing.
 
 ## NVIDIA build and cache
 
-CI pins the Kinoite base digest during kernel preflight. NVIDIA preparation
+CI pins the Kinoite base digest during kernel preflight, and a local
+`just build` pins it the same way: both run
+[`build_files/resolve-kinoite-base.sh`](./build_files/resolve-kinoite-base.sh),
+which turns `quay.io/fedora/fedora-kinoite:45` into one exact
+`@sha256:` digest (local builds need `skopeo`, which Fedora Atomic ships).
+The Containerfile has no default base, so a build cannot silently fall
+back to the moving `:45` tag. To rebuild against a specific older base,
+export `KINOITE_BASE=quay.io/fedora/fedora-kinoite@sha256:<digest>` first.
+
+The build tools are pinned too. The rechunker (`CHUNKAH_IMAGE`) and the
+disk-image builder (`BIB_IMAGE`) are set to exact digests in
+[`image-template.env`](./image-template.env), which both CI and the
+Justfile read; recipes refuse to run them without a digest. Renovate
+proposes digest updates as pull requests.
+
+NVIDIA preparation
 installs matching build dependencies and records a conservative fingerprint
 of the base, kernel, installed RPM inventory, NVIDIA source, build scripts,
 effective RPM configuration and public signing certificate.
@@ -335,7 +350,8 @@ These are all sourced from the `image-template.env` file.
 
 - `image_name`: The name of the image (default: "image-template").
 - `default_tag`: The default tag for the image (default: "latest").
-- `bib_image`: The Bootc Image Builder (BIB) image (default: "quay.io/centos-bootc/bootc-image-builder:latest").
+- `bib_image`: The Bootc Image Builder (BIB) image, pinned to an exact `@sha256:` digest.
+- `chunkah_image`: The chunkah rechunker image used by `just rechunk`, pinned to an exact `@sha256:` digest.
 
 ## Building The Image
 

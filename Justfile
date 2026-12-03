@@ -8,6 +8,7 @@ export image_keywords := env_var("IMAGE_KEYWORDS")
 export image_logo_url := env_var("IMAGE_LOGO_URL")
 export default_tag := env_var("DEFAULT_TAG")
 export bib_image := env_var("BIB_IMAGE")
+export chunkah_image := env_var("CHUNKAH_IMAGE")
 
 alias build-vm := build-qcow2
 alias rebuild-vm := rebuild-qcow2
@@ -120,9 +121,19 @@ build $target_image=image_name $tag=default_tag:
             --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}"
         )
     fi
-    if [[ -n "${KINOITE_BASE:-}" ]]; then
-        BUILD_ARGS+=(--build-arg "KINOITE_BASE=${KINOITE_BASE}")
+    # Always build FROM an exact Kinoite digest, never the moving ":45" tag.
+    # CI passes the digest its kernel preflight checked. A local build
+    # resolves ":45" with the same script CI uses, so both pin the same way.
+    # You may also export KINOITE_BASE yourself to rebuild an older base.
+    if [[ -z "${KINOITE_BASE:-}" ]]; then
+        KINOITE_BASE="$(bash build_files/resolve-kinoite-base.sh)"
     fi
+    if [[ ! "${KINOITE_BASE}" =~ ^quay\.io/fedora/fedora-kinoite@sha256:[0-9a-f]{64}$ ]]; then
+        echo "KINOITE_BASE must be quay.io/fedora/fedora-kinoite@sha256:<digest>, got: ${KINOITE_BASE}" >&2
+        exit 1
+    fi
+    echo "Kinoite base: ${KINOITE_BASE}"
+    BUILD_ARGS+=(--build-arg "KINOITE_BASE=${KINOITE_BASE}")
     LABELS=()
     if [[ -z "$(git status -s)" ]]; then
         GIT_SHA=$(git rev-parse --short=12 HEAD)
@@ -160,7 +171,14 @@ rechunk $target_image=image_name $tag=default_tag:
 
     set -xeuo pipefail
 
-    # TODO: pin chunkah image to hash once mature enough
+    # chunkah reads the whole image and writes the one we publish, so it is
+    # pinned to an exact digest in image-template.env (CHUNKAH_IMAGE).
+    # Refuse to run an unpinned tag if that line is ever edited by mistake.
+    if [[ ! "${chunkah_image}" =~ @sha256:[0-9a-f]{64}$ ]]; then
+        echo "CHUNKAH_IMAGE must end in @sha256:<digest>, got: ${chunkah_image}" >&2
+        exit 1
+    fi
+
     # You may run into space issues on github runners as we are making a
     # complete copy of the image, which likely has no shared layers, unless your
     # base image is also using chunkah
@@ -177,7 +195,7 @@ rechunk $target_image=image_name $tag=default_tag:
       --mount=type=image,src="${target_image}:${tag}",target=/chunkah \
       -v "${CHUNKAH_CONFIG_FILE}:/chunkah-config.json:ro,Z" \
       -v "${CHUNKAH_OUTPUT_DIR}:/run/out:Z" \
-      quay.io/coreos/chunkah:latest \
+      "${chunkah_image}" \
       build \
       --verbose \
       --compressed \
@@ -335,6 +353,14 @@ _build-bib $target_image $tag $type $config: (_rootful_load_image target_image t
     args="--type ${type} "
     args+="--use-librepo=True "
     args+="--rootfs=btrfs"
+
+    # bootc-image-builder runs privileged with the host's container storage
+    # mounted, so it is pinned to an exact digest in image-template.env
+    # (BIB_IMAGE). Refuse to run an unpinned tag.
+    if [[ ! "${bib_image}" =~ @sha256:[0-9a-f]{64}$ ]]; then
+        echo "BIB_IMAGE must end in @sha256:<digest>, got: ${bib_image}" >&2
+        exit 1
+    fi
 
     BUILDTMP=$(mktemp -p "${PWD}" -d -t _build-bib.XXXXXXXXXX)
 
