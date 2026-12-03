@@ -57,9 +57,22 @@ arguments, nouveau may claim an NVIDIA GPU before the proprietary user-space
 driver can initialize, causing a black screen at the Plasma login.
 
 Before starting: make a backup, enroll the release NVIDIA module certificate
-in MOK if Secure Boot is enabled, configure Cosign signature verification for
-this image, and pin your working Fedora deployment. The signed-rebase example
-below assumes that verification is configured and the image is accessible.
+in MOK if Secure Boot is enabled, and pin your working Fedora deployment.
+
+Then install this image's signature policy on the stock system, so the
+rebase below is actually verified (stock Kinoite accepts unsigned images).
+From a checkout of this repository you have reviewed:
+
+```bash
+sudo bash build_files/install-signature-policy.sh cosign.pub
+sudo rpm-ostree cleanup -p
+```
+
+The image ships the same policy, so every later `bootc upgrade` refuses an
+image not signed with `cosign.pub`. See
+[docs/image-signatures.md](docs/image-signatures.md) for what the policy
+contains, how to check it is enforced, and how to recover from a signing-key
+change.
 
 From stock Kinoite, stage the container image **without rebooting yet**:
 
@@ -85,8 +98,9 @@ and the pinned stock Fedora deployment remains available. Only then reboot.
 After login, check `nvidia-smi`, `mokutil --sb-state`, and `cat /proc/cmdline`.
 
 This explicit step is for the **initial `rpm-ostree` migration**. Subsequent
-image changes should be managed with `bootc upgrade` or `bootc switch`,
-which process the existing `kargs.d` file. Do not disable Secure Boot or
+image changes should be managed with `bootc upgrade` or
+`bootc switch --enforce-container-sigpolicy` (without that flag, `bootc
+switch` skips signature checks), which process the existing `kargs.d` file. Do not disable Secure Boot or
 use an unsigned image reference to work around verification failures.
 
 See [bootc kernel-argument documentation](https://bootc.dev/bootc/building/bootc-kernel-arguments.7.html)

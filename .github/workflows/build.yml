@@ -563,3 +563,20 @@ jobs:
           # use old bundle format, so we can use newer cosign 3.X.X instead of 2.X.X
           cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY ${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}
 
+
+      # Check the signature exactly as an installed system will: the image's
+      # policy.json demands a Cosign signature by cosign.pub for this
+      # repository (docs/image-signatures.md). If this fails, every machine
+      # running Atomic Hat will refuse this image on `bootc upgrade`.
+      - name: Verify published signature
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          DIGEST: ${{ steps.push-image.outputs.digest }}
+        run: |
+          # The policy is scoped to one hard-coded repository. If the image
+          # were published elsewhere (repository renamed or forked), the
+          # policy would not apply to it and upgrades would not be checked.
+          grep -qxF "readonly IMAGE_REPO=\"${IMAGE_REGISTRY}/${IMAGE_NAME}\"" \
+            build_files/install-signature-policy.sh
+          bash build_files/verify-published-signature.sh \
+            "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${DIGEST}" cosign.pub

@@ -10,6 +10,10 @@ ARG KINOITE_BASE
 FROM scratch AS ctx
 COPY build_files /
 COPY system_files /system_files
+# Public Cosign key(s) that release images are signed with. Normally just
+# cosign.pub; a second cosign-*.pub is added only during a key rotation
+# (docs/image-signatures.md). Installed by install-signature-policy.sh.
+COPY cosign*.pub /signing-keys/
 
 # Base Image
 FROM ${KINOITE_BASE} AS nvidia-prep
@@ -106,6 +110,13 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
     bash /ctx/runtime-apps.sh
+
+# Require a valid Cosign signature for this image's own repository, so
+# `bootc upgrade` refuses an unsigned or wrongly signed update.
+# Explained in docs/image-signatures.md; checked again by validate-final.sh.
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    bash /ctx/install-signature-policy.sh /ctx/signing-keys/cosign.pub \
+      $(find /ctx/signing-keys -name 'cosign-*.pub' | sort)
 
 # Clean the actual runtime filesystem after the /var/log cache mount is gone.
 # Removing /var/log/dnf5.log inside runtime-apps.sh only affects its cache
