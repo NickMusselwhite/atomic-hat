@@ -129,15 +129,20 @@ check_committed_key LizardByte "${lb}" "${keys}/lizardbyte-beta.asc"
 check_key_source LizardByte "${lb}" https://dl.cloudsmith.io/public/lizardbyte/beta/gpg.key
 check_key_source LizardByte "${lb}" \
     "https://dl.cloudsmith.io/public/lizardbyte/beta/gpg.${lb: -8}.key"
-# The .repo file Cloudsmith generates for Fedora 45 must point at that key.
+# The .repo file Cloudsmith generates for Fedora 45 (what its setup script
+# installs) must point only at keys with the pinned fingerprint.
 if fetch "https://dl.cloudsmith.io/public/lizardbyte/beta/config.rpm.txt?distro=fedora&codename=45" \
         "${work}/config.rpm.txt"; then
-    if grep -Eqi "^gpgkey=.*/gpg\.${lb: -8}\.key$" "${work}/config.rpm.txt"; then
-        pass "LizardByte: Cloudsmith's generated .repo file names key ${lb: -8}"
-    else
-        fail "LizardByte: Cloudsmith's generated .repo file names another key"
-        grep -i '^gpgkey' "${work}/config.rpm.txt" >&2 || true
+    mapfile -t key_urls < <(tr -d '\r' < "${work}/config.rpm.txt" |
+        sed -n 's/^[[:space:]]*gpgkey[[:space:]]*=[[:space:]]*//p' | tr ' ,' '\n\n' |
+        grep -E '^https://' | sort -u)
+    if (( ${#key_urls[@]} == 0 )); then
+        fail "LizardByte: Cloudsmith's generated .repo file names no https key URL"
+        sed -n '1,40p' "${work}/config.rpm.txt" >&2
     fi
+    for url in "${key_urls[@]}"; do
+        check_key_source LizardByte "${lb}" "${url}"
+    done
 else
     fail "LizardByte: could not download Cloudsmith's .repo configuration"
 fi

@@ -78,7 +78,8 @@ RSA 4096, created 2017-05-18, expires 2032-05-16):
   <https://github.com/LizardByte/Sunshine/blob/master/docs/getting_started.md>
 - Cloudsmith's repository key URLs, both the generic `gpg.key` and
   `gpg.C64C6220.key`, which names the key's short ID.
-- The `.repo` file Cloudsmith generates for Fedora 45 names that same key.
+- Every key URL in the `.repo` file that Cloudsmith generates for Fedora 45
+  (what its setup script installs) serves that same key.
 - Cloudsmith's live repository metadata verifies with the committed key.
 
 An honest limitation: unlike 1Password, LizardByte does not publish this
