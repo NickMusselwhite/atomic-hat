@@ -115,7 +115,7 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 # `bootc upgrade` refuses an unsigned or wrongly signed update.
 # Explained in docs/image-signatures.md; checked again by validate-final.sh.
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
-    bash /ctx/install-signature-policy.sh /ctx/signing-keys/cosign.pub \
+    bash /ctx/install-signature-policy.sh image /ctx/signing-keys/cosign.pub \
       $(find /ctx/signing-keys -name 'cosign-*.pub' | sort)
 
 # Clean the actual runtime filesystem after the /var/log cache mount is gone.

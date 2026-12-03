@@ -11,14 +11,25 @@ whatever the registry serves.
 
 Everything is done by one script,
 [`build_files/install-signature-policy.sh`](../build_files/install-signature-policy.sh),
-called from the `Containerfile` right after the applications are installed.
-It writes three things:
+called from the `Containerfile` (`install-signature-policy.sh image cosign.pub`)
+right after the applications are installed. It writes three things, all
+under `/usr/share`:
 
 | File | Purpose |
 | --- | --- |
-| `/etc/pki/containers/atomic-hat.pub` | Copy of `cosign.pub`. During a key rotation there is also `atomic-hat-2.pub`. |
-| `/etc/containers/registries.d/atomic-hat.yaml` | `use-sigstore-attachments: true` for this repository, so clients fetch the signature that Cosign stores next to the image (the `sha256-<digest>.sig` tag). |
-| `/etc/containers/policy.json` | One added entry, shown below. The rest of Fedora's file is kept as-is. |
+| `/usr/share/pki/containers/atomic-hat.pub` | Copy of `cosign.pub`. During a key rotation there is also `atomic-hat-2.pub`. |
+| `/usr/share/containers/registries.d/atomic-hat.yaml` | `use-sigstore-attachments: true` for this repository, so clients fetch the signature that Cosign stores next to the image (the `sha256-<digest>.sig` tag). |
+| `/usr/share/containers/policy.json` | Fedora's own policy plus one added entry, shown below. Everything else in the file is kept as-is. |
+
+Why `/usr/share` and not `/etc`: since Fedora 45 (Podman 6), Fedora ships
+its container defaults in `/usr/share/containers`, and containers/image reads
+`/etc/containers/policy.json` if it exists, otherwise
+`/usr/share/containers/policy.json` (the first one found is used, they are
+not merged). On an installed system `/usr` is read-only and replaced on every
+upgrade, so the policy cannot be edited by accident and a new key shipped in
+a later image simply arrives with it. The build fails if the base image ever
+starts shipping an `/etc/containers/policy.json`, because that would shadow
+this one.
 
 The added `policy.json` entry:
 
@@ -29,7 +40,7 @@ The added `policy.json` entry:
             {
                 "type": "sigstoreSigned",
                 "signedIdentity": { "type": "matchRepository" },
-                "keyPath": "/etc/pki/containers/atomic-hat.pub"
+                "keyPath": "/usr/share/pki/containers/atomic-hat.pub"
             }
         ]
     }
@@ -61,8 +72,8 @@ image you ever pull. Flatpak does not use this file.
 ### Checks
 
 - `build_files/validate-final.sh` (run in the build and again after
-  rechunking) fails the build unless the policy entry has exactly the shape
-  above, every key it names parses as a public key, the shipped key is
+  rechunking) fails the build unless there is no `/etc/containers/policy.json`,
+  the policy entry has exactly the shape above, every key it names parses as a public key, the shipped key is
   byte-identical to `cosign.pub`, and the `registries.d` file is present.
 - After `cosign sign`, CI runs
   [`build_files/verify-published-signature.sh`](../build_files/verify-published-signature.sh).
@@ -101,17 +112,32 @@ sudo bootc switch --enforce-container-sigpolicy ghcr.io/nickmusselwhite/atomic-h
 Stock Kinoite does not have this policy yet, so on the very first
 `rpm-ostree rebase ostree-image-signed:...` nothing would actually be
 checked. Install the policy on the stock system first, from a checkout of
-this repository you have reviewed:
+this repository you have reviewed. `/usr` is read-only there, so `host` mode
+writes the same three files to `/etc` instead (`/etc/containers/policy.json`,
+`/etc/containers/registries.d/atomic-hat.yaml`,
+`/etc/pki/containers/atomic-hat.pub`), which take precedence:
 
 ```bash
 git clone https://github.com/NickMusselwhite/atomic-hat && cd atomic-hat
-sudo bash build_files/install-signature-policy.sh cosign.pub
+sudo bash build_files/install-signature-policy.sh host cosign.pub
 sudo rpm-ostree cleanup -p   # drop any deployment staged under the old policy
 ```
 
 `rpm-ostree cleanup -p` matters: a deployment that was already staged before
 the policy existed is finalized on reboot without being re-checked
 (CVE-2026-16460). Then follow the rebase steps in the README.
+
+After the first boot into Atomic Hat, remove the `/etc` copies so the
+image's own policy applies from then on. Otherwise they keep shadowing it,
+and a future key change shipped in the image would never take effect:
+
+```bash
+sudo bash build_files/install-signature-policy.sh host-cleanup
+```
+
+It refuses to remove anything unless the booted image ships the policy. It
+deletes `/etc/containers/policy.json` outright, so if you had your own
+changes in that file, re-add them afterwards.
 
 ## Rotating the signing key
 
@@ -126,7 +152,7 @@ key must reach them inside an image signed by the old key.
    picks up every `cosign*.pub`, so the image now trusts both keys
    (`keyPaths`). CI still signs with the old key.
 3. Let that image build, and `bootc upgrade` every machine onto it. Check
-   with `jq '.transports.docker["ghcr.io/nickmusselwhite/atomic-hat"]' /etc/containers/policy.json`
+   with `jq '.transports.docker["ghcr.io/nickmusselwhite/atomic-hat"]' /usr/share/containers/policy.json`
    that both keys are listed.
 4. Switch over in one commit: replace `SIGNING_SECRET` with the contents of
    `cosign-next.key`, rename `cosign-next.pub` to `cosign.pub` (overwriting
@@ -148,26 +174,30 @@ working, not a bug. Do **not** fix it by switching to an unverified origin.
 
    ```bash
    cd atomic-hat && git pull
-   sudo bash build_files/install-signature-policy.sh cosign.pub
+   sudo bash build_files/install-signature-policy.sh host cosign.pub
    sudo rpm-ostree cleanup -p
    sudo bootc upgrade
    ```
 
-   The script replaces the old key, so the old one is no longer trusted.
+   The `/etc` policy written by `host` mode takes precedence over the old
+   image's `/usr/share` policy, and trusts only the new key. Once you have
+   booted the new image (which ships the new key), run
+   `sudo bash build_files/install-signature-policy.sh host-cleanup`.
 3. If the old key **leaked**, assume anything signed after the leak may be
    hostile. Check `rpm-ostree status` and compare the booted digest with the
    digests CI built (the Actions log prints them). If in doubt, roll back
    (`sudo bootc rollback`) or reinstall.
 
 If a machine cannot boot into a working deployment at all, pick the previous
-deployment from the GRUB menu; it has its own `/etc` with the previous
-policy.
+deployment from the GRUB menu.
 
-### Note on `/etc`
+### Is anything in `/etc` overriding the image?
 
-These files live in `/etc`, which bootc merges three ways on upgrade. A file
-you have never edited is replaced by the image's new version (that is how a
-rotated key arrives). A file you **have** edited locally keeps your version,
-so a hand-edited `policy.json` will not pick up future changes. Compare with
-`diff /usr/etc/containers/policy.json /etc/containers/policy.json`, and
-re-run the install script, to get back in sync.
+`/etc/containers/policy.json` should not exist on a running Atomic Hat system,
+except temporarily during the steps above. If it does, it replaces the
+image's policy entirely (including future key changes). Check with:
+
+```bash
+ls -l /etc/containers/policy.json /etc/containers/registries.d/ /etc/pki/containers/ 2>&1
+jq '.transports.docker["ghcr.io/nickmusselwhite/atomic-hat"]' /usr/share/containers/policy.json
+```

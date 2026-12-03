@@ -64,9 +64,13 @@ rebase below is actually verified (stock Kinoite accepts unsigned images).
 From a checkout of this repository you have reviewed:
 
 ```bash
-sudo bash build_files/install-signature-policy.sh cosign.pub
+sudo bash build_files/install-signature-policy.sh host cosign.pub
 sudo rpm-ostree cleanup -p
 ```
+
+After the first boot into atomic-hat, remove those temporary `/etc` copies so
+the image's own policy applies:
+`sudo bash build_files/install-signature-policy.sh host-cleanup`.
 
 The image ships the same policy, so every later `bootc upgrade` refuses an
 image not signed with `cosign.pub`. See
