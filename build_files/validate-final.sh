@@ -117,3 +117,48 @@ for archive_dir in \
     fi
 done
 echo 'PASS: signed NVIDIA RPM archive and temporary build mount are absent'
+
+# The image must enforce its own Cosign signature (install-signature-policy.sh,
+# docs/image-signatures.md). Check the policy entry's exact shape, that every
+# key it names is a real public key, and that signatures will be looked up.
+# The policy lives in /usr/share (image-managed). An /etc/containers/policy.json
+# would take precedence over it, so the image must not ship one.
+if [[ -e /etc/containers/policy.json ]]; then
+    echo 'Unexpected /etc/containers/policy.json would shadow the image policy' >&2
+    exit 1
+fi
+policy_keys="$(python3 -I - <<'PY'
+import json, sys
+repo = "ghcr.io/nickmusselwhite/atomic-hat"
+policy = json.load(open("/usr/share/containers/policy.json"))
+entry = policy.get("transports", {}).get("docker", {}).get(repo)
+if not entry or len(entry) != 1:
+    sys.exit(f"policy.json: expected exactly one requirement for {repo}, got {entry!r}")
+req = entry[0]
+keys = [req["keyPath"]] if "keyPath" in req else req.get("keyPaths", [])
+expected = {"type", "signedIdentity", "keyPath" if "keyPath" in req else "keyPaths"}
+if (req.get("type") != "sigstoreSigned"
+        or req.get("signedIdentity") != {"type": "matchRepository"}
+        or set(req) != expected
+        or not keys
+        or not all(k.startswith("/usr/share/pki/containers/atomic-hat") for k in keys)):
+    sys.exit(f"policy.json: unexpected requirement for {repo}: {req!r}")
+print("\n".join(keys))
+PY
+)"
+while IFS= read -r key; do
+    openssl pkey -pubin -in "$key" -noout || {
+        echo "Signature policy key is missing or invalid: $key" >&2
+        exit 1
+    }
+done <<< "$policy_keys"
+# When run inside the Containerfile build, the shipped primary key must be
+# byte-identical to the repository's cosign.pub.
+if [[ -f /ctx/signing-keys/cosign.pub ]]; then
+    cmp /ctx/signing-keys/cosign.pub /usr/share/pki/containers/atomic-hat.pub
+fi
+grep -Eq '^ +use-sigstore-attachments: true$' /usr/share/containers/registries.d/atomic-hat.yaml || {
+    echo 'registries.d does not enable sigstore attachments for atomic-hat' >&2
+    exit 1
+}
+echo 'PASS: policy.json requires a Cosign signature for ghcr.io/nickmusselwhite/atomic-hat'
