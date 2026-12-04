@@ -3,7 +3,7 @@
 #
 # Usage: ci/sign-image.sh REPOSITORY DIGEST
 # Input: COSIGN_PRIVATE_KEY, the private key (from the SIGNING_SECRET
-#        repository secret). Its public half is cosign.pub, which the
+#        secret of the release environment). Its public half is cosign.pub, which the
 #        image's policy.json requires on `bootc upgrade`.
 #
 # Keep these flags in step with build_files/test-image-signing.sh, which
