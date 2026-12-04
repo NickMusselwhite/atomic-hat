@@ -51,8 +51,9 @@ clean:
 #   $tag - The tag for the image (default: $default_tag).
 #
 # For clean git trees, the version label is Fedora-release.UTC-date.build-number
-# plus the short Git SHA. The Fedora release comes from build_files/fedora-version.sh. GitHub Actions run numbers distinguish upstream-only
-# rebuilds of the same source revision.
+# plus the short Git SHA. The Fedora release comes from
+# build_files/fedora-version.sh. GitHub Actions run numbers distinguish
+# upstream-only rebuilds of the same source revision.
 #
 # just build $target_image $tag
 #
