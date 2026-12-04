@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Resolve the moving Fedora Kinoite 45 tag to one immutable image digest.
+# Resolve the moving Fedora Kinoite tag (for example ":45") to one immutable
+# image digest. The release number comes from fedora-version.sh.
 #
 # Why: a tag such as ":45" can point at a different image every day, so two
 # builds that both say ":45" may not start from the same bytes. A digest
@@ -15,9 +16,13 @@
 
 set -euo pipefail
 
-# The only place the Kinoite stream is named. Change the release here.
+# The Fedora release is set in fedora-version.sh, next to this script.
+# shellcheck source=build_files/fedora-version.sh
+source "$(dirname "${BASH_SOURCE[0]}")/fedora-version.sh"
+
+# The only place the Kinoite image repository is named.
 readonly KINOITE_REPOSITORY='quay.io/fedora/fedora-kinoite'
-readonly KINOITE_TAG='45'
+readonly KINOITE_TAG="${FEDORA_VERSION}"
 
 if ! command -v skopeo >/dev/null 2>&1; then
     echo 'resolve-kinoite-base.sh: skopeo is required to pin the Kinoite base digest.' >&2

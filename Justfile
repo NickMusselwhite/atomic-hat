@@ -51,8 +51,9 @@ clean:
 #   $tag - The tag for the image (default: $default_tag).
 #
 # For clean git trees, the version label is Fedora-release.UTC-date.build-number
-# plus the short Git SHA. GitHub Actions run numbers distinguish upstream-only
-# rebuilds of the same source revision.
+# plus the short Git SHA. The Fedora release comes from
+# build_files/fedora-version.sh. GitHub Actions run numbers distinguish
+# upstream-only rebuilds of the same source revision.
 #
 # just build $target_image $tag
 #
@@ -80,9 +81,12 @@ build $target_image=image_name $tag=default_tag:
         --secret "id=module_signing_key,src=${MODULE_SIGNING_KEY_FILE}"
         --secret "id=module_signing_cert,src=${MODULE_SIGNING_CERT_FILE}"
     )
-    # Always build FROM an exact Kinoite digest, never the moving ":45" tag.
-    # CI passes the digest its kernel preflight checked. A local build
-    # resolves ":45" with the same script CI uses, so both pin the same way.
+    # The Fedora release (e.g. 45) is set once, in build_files/fedora-version.sh.
+    source build_files/fedora-version.sh
+
+    # Always build FROM an exact Kinoite digest, never a moving tag such as
+    # ":45". CI passes the digest its kernel preflight checked. A local build
+    # resolves the tag with the same script CI uses, so both pin the same way.
     # You may also export KINOITE_BASE yourself to rebuild an older base.
     if [[ -z "${KINOITE_BASE:-}" ]]; then
         KINOITE_BASE="$(bash build_files/resolve-kinoite-base.sh)"
@@ -112,7 +116,7 @@ build $target_image=image_name $tag=default_tag:
         LABELS+=("--label" "org.opencontainers.image.documentation=https://raw.githubusercontent.com/{{ repo_organization }}/{{ image_name }}/${GIT_SHA}/README.md")
         LABELS+=("--label" "org.opencontainers.image.source=https://github.com/{{ repo_organization }}/{{ image_name }}/blob/${GIT_SHA}/Containerfile")
         LABELS+=("--label" "org.opencontainers.image.url=https://github.com/{{ repo_organization }}/{{ image_name }}/tree/${GIT_SHA}")
-        LABELS+=("--label" "org.opencontainers.image.version=45.${BUILD_DATE}.${BUILD_SEQUENCE}-${GIT_SHA}")
+        LABELS+=("--label" "org.opencontainers.image.version=${FEDORA_VERSION}.${BUILD_DATE}.${BUILD_SEQUENCE}-${GIT_SHA}")
     fi
 
     LABELS+=("--label" "org.opencontainers.image.created=$(date -u +%Y\-%m\-%d\T%H\:%M\:%S\Z)")
