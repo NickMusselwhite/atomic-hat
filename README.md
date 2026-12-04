@@ -227,7 +227,10 @@ while it runs, because each was verified only for the current release:
 | [`build_files/set-boot-name.sh`](./build_files/set-boot-name.sh) | Names the boot menu entry after the build date and run number |
 | [`build_files/validate-final.sh`](./build_files/validate-final.sh) | Checks the finished image, before and after rechunking |
 | [`system_files/`](./system_files) | Files copied into the image: repo definitions, kernel arguments, tmpfiles |
-| [`.github/workflows/build.yml`](./.github/workflows/build.yml) | Daily and per-push build, checks, publish to GHCR and signing |
+| [`.github/workflows/build.yml`](./.github/workflows/build.yml) | Daily and per-push build, checks, publish to GHCR and signing. Each step calls a script in `ci/` |
+| [`ci/`](./ci) | The workflow's steps as short, commented scripts: preflight checks, image checks, push, sign, tag |
+| [`.github/workflows/lint.yml`](./.github/workflows/lint.yml), [`ci/lint.sh`](./ci/lint.sh) | Runs shellcheck, actionlint and zizmor on every pull request and push |
+| [`tools/`](./tools) | One-line Containerfiles pinning chunkah and the linters by digest, so Dependabot can update them |
 | [`Justfile`](./Justfile) | `just build` and `just rechunk`, used by CI |
 
 ## Building locally
@@ -240,8 +243,8 @@ env MODULE_SIGNING_KEY_FILE=/path/to/module-signing.key just build
 just rechunk   # optional: the same layer split CI publishes
 ```
 
-Without the release key, generate a throwaway key and certificate (see the
-"Prepare test module signing key" step in `build.yml`) and pass both
+Without the release key, generate a throwaway key and certificate (see
+`ci/prepare-module-key.sh test`) and pass both
 `MODULE_SIGNING_KEY_FILE` and `MODULE_SIGNING_CERT_FILE`; that build's
 NVIDIA module will only load with Secure Boot off or that certificate
 enrolled. To boot a local build, run the commands above with `sudo`
@@ -255,7 +258,8 @@ A local image is not covered by the signature policy, which applies only to
 `ghcr.io/nickmusselwhite/atomic-hat`. Switch back with
 `sudo bootc switch --enforce-container-sigpolicy ghcr.io/nickmusselwhite/atomic-hat:latest`.
 
-`just lint` runs shellcheck on every script.
+`just lint` runs the same linters as CI (shellcheck on every script,
+actionlint and zizmor on the workflows), from the pinned images in `tools/`.
 
 This repository started from
 [ublue-os/image-template](https://github.com/ublue-os/image-template).

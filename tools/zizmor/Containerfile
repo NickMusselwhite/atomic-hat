@@ -1,0 +1,8 @@
+# Pin for zizmor, used by ci/lint.sh (CI "Lint" workflow and `just lint`).
+# zizmor audits the GitHub workflows for security problems: unpinned actions,
+# template injection, credentials left in checkouts, over-broad permissions.
+# This file is never built: ci/lint.sh reads the image from the FROM line.
+#
+# It is a Containerfile only so that Dependabot (.github/dependabot.yml,
+# "docker" ecosystem) can see it and propose updates, tag and digest together.
+FROM ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516

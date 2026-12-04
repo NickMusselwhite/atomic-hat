@@ -64,7 +64,7 @@ digest="$(< "$work/digest")"
 echo "Probe pushed as ${local_repo}@${digest}"
 
 # 2. Sign with a throwaway key. Keep these flags in step with
-#    "Sign container image" in .github/workflows/build.yml. Test-only extras:
+#    ci/sign-image.sh (CI step "Sign container image"). Test-only extras:
 #    --tlog-upload=false   do not record a throwaway signature in the public
 #                          Rekor log (policy.json does not require it);
 #    --sign-container-identity

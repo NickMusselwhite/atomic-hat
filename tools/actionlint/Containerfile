@@ -1,0 +1,8 @@
+# Pin for actionlint, used by ci/lint.sh (CI "Lint" workflow and `just lint`).
+# actionlint checks the GitHub workflow files for mistakes (bad expressions,
+# unknown inputs, typos) and runs its bundled shellcheck on any `run:` block.
+# This file is never built: ci/lint.sh reads the image from the FROM line.
+#
+# It is a Containerfile only so that Dependabot (.github/dependabot.yml,
+# "docker" ecosystem) can see it and propose updates, tag and digest together.
+FROM docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667

@@ -16,6 +16,9 @@ on:
 env:
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
 
+# No permissions by default; each job below asks only for what it needs.
+permissions: {}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
   cancel-in-progress: true
@@ -29,10 +32,10 @@ jobs:
       base_image: ${{ steps.kernel.outputs.base_image }}
 
     permissions:
-      contents: read
+      contents: read  # check out the repository
 
     steps:
-      # Needed only for build_files/resolve-kinoite-base.sh below.
+      # The steps below run scripts from the repository.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -43,149 +46,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y skopeo jq
 
+      # Pin the Kinoite tag to one digest and read its kernel version.
       - name: Read kernel from remote Kinoite image
         id: kernel
-        shell: bash
-        run: |
-          set -euo pipefail
+        run: bash ci/resolve-base.sh
 
-          # Pin the Kinoite tag (the release in build_files/fedora-version.sh,
-          # e.g. ":45") to one digest with the same script `just build` uses
-          # locally. Every later job receives this exact digest, so the
-          # kernel checked here is the kernel the modules are built against.
-          base_image="$(bash build_files/resolve-kinoite-base.sh)"
-          [[ "${base_image}" =~ ^quay\.io/fedora/fedora-kinoite@sha256:[0-9a-f]{64}$ ]]
-          kernel="$(skopeo inspect --config "docker://${base_image}" |
-            jq -er '.config.Labels["ostree.linux"]')"
-
-          echo "Kinoite base: ${base_image}"
-          echo "Kinoite kernel: ${kernel}"
-          echo "base_image=${base_image}" >> "$GITHUB_OUTPUT"
-          echo "version=${kernel}" >> "$GITHUB_OUTPUT"
-
-          # The Fedora release for the disposable containers in the next steps.
-          source build_files/fedora-version.sh
-          echo "fedora_version=${FEDORA_VERSION}" >> "$GITHUB_OUTPUT"
-
+      # The module is compiled against kernel-devel for that exact kernel.
       - name: Verify matching Fedora development packages
-        shell: bash
         env:
           KERNEL_VERSION: ${{ steps.kernel.outputs.version }}
-          FEDORA_VERSION: ${{ steps.kernel.outputs.fedora_version }}
-        run: |
-          set -euo pipefail
+        run: bash ci/run-in-fedora.sh ci/in-fedora/check-kernel-devel.sh KERNEL_VERSION
 
-          podman run --rm \
-            -e KERNEL_VERSION \
-            "registry.fedoraproject.org/fedora:${FEDORA_VERSION}" \
-            bash -euo pipefail -c '
-              format="%{name}-%{version}-%{release}.%{arch}\n"
-
-              for pkg in kernel-devel kernel-devel-matched; do
-                expected="${pkg}-${KERNEL_VERSION}"
-
-                echo "Checking ${expected}"
-
-                available="$(dnf5 repoquery --available \
-                  --queryformat "${format}" "${pkg}")"
-
-                if ! grep -Fxq "${expected}" <<< "${available}"; then
-                  echo "::error title=Kernel mismatch::Missing ${expected}"
-                  exit 1
-                fi
-
-                echo "MATCH: ${expected}"
-              done
-            '
-
-
+      # Fail before the expensive NVIDIA compilation if RPM Fusion cannot
+      # supply a consistent driver.
       - name: Check RPM Fusion NVIDIA package availability
-        shell: bash
-        env:
-          FEDORA_VERSION: ${{ steps.kernel.outputs.fedora_version }}
-        run: |
-          set -euo pipefail
-
-          # Check availability before the expensive NVIDIA compilation starts.
-          # Use a disposable Fedora container (same release as the image) so
-          # these repository checks cannot modify the GitHub runner or the
-          # final Atomic Hat image.
-          # build_files is mounted read-only so the check uses the same
-          # pinned-key RPM Fusion setup as the image build.
-          podman run --rm \
-            -v "${GITHUB_WORKSPACE}/build_files:/ctx:ro" \
-            "registry.fedoraproject.org/fedora:${FEDORA_VERSION}" \
-            bash -euo pipefail -c '
-              # Stock Fedora does not enable RPM Fusion. Verify the release
-              # packages against the pinned key fingerprints, then install.
-              bash /ctx/enable-rpmfusion.sh
-
-              # A successful repoquery alone does not prove a package exists:
-              # it can exit successfully with zero matching packages.
-              for pkg in akmod-nvidia xorg-x11-drv-nvidia; do
-                echo "Checking RPM Fusion package: ${pkg}"
-                available="$(dnf5 repoquery --available \
-                  --queryformat "%{name}" "${pkg}")"
-
-                if ! grep -Fxq "${pkg}" <<< "${available}"; then
-                  echo "::error title=RPM Fusion package unavailable::Missing ${pkg}"
-                  exit 1
-                fi
-
-                echo "AVAILABLE: ${pkg}"
-              done
-
-              # Both packages must offer at least one identical version-release.
-              # Checking names alone would miss a temporarily out-of-sync mirror.
-              # Compare the full RPM version-release (not just the driver number)
-              # while keeping the existing package-presence checks above.
-              akmod_versions="$(dnf5 repoquery --available \
-                --queryformat "%{version}-%{release}" akmod-nvidia | sort -u)"
-              driver_versions="$(dnf5 repoquery --available \
-                --queryformat "%{version}-%{release}" xorg-x11-drv-nvidia | sort -u)"
-
-              # comm outputs the intersection of two sorted lists.
-              matching_versions="$(comm -12 \
-                <(printf "%s\\n" "${akmod_versions}") \
-                <(printf "%s\\n" "${driver_versions}"))"
-
-              if [[ -z "${matching_versions}" ]]; then
-                echo "::error title=NVIDIA version mismatch::akmod-nvidia and xorg-x11-drv-nvidia have no matching version-release"
-                echo "akmod-nvidia: ${akmod_versions}"
-                echo "xorg-x11-drv-nvidia: ${driver_versions}"
-                exit 1
-              fi
-
-              echo "MATCHING NVIDIA VERSION(S): ${matching_versions}"
-
-              # Ask DNF to resolve the same NVIDIA package set as the image build,
-              # without downloading or installing the driver. --assumeno shows
-              # the transaction, then intentionally declines it.
-              #
-              # IMPORTANT: DNF may return status 1 for this expected refusal.
-              # Accept only a displayed transaction summary plus the explicit
-              # cancellation message; real solver errors must fail preflight.
-              if transaction="$(LC_ALL=C dnf5 --assumeno \
-                --setopt=install_weak_deps=False install \
-                akmod-nvidia \
-                xorg-x11-drv-nvidia \
-                xorg-x11-drv-nvidia-cuda \
-                xorg-x11-drv-nvidia-power 2>&1)"; then
-                status=0
-              else
-                status=$?
-              fi
-
-              echo "${transaction}"
-              if [[ ${status} -eq 1 ]] &&
-                 grep -Fq "Transaction Summary:" <<< "${transaction}" &&
-                 grep -Eq "^Operation aborted( by the user)?\\.$" <<< "${transaction}"; then
-                echo "PASS: DNF resolved the NVIDIA dependencies (installation declined)"
-              else
-                echo "::error title=NVIDIA dependency resolution::Unexpected DNF result (exit ${status})"
-                exit 1
-              fi
-            '
+        run: bash ci/run-in-fedora.sh ci/in-fedora/check-rpmfusion-nvidia.sh
 
   build_push:
     name: Build and push image
@@ -194,9 +69,11 @@ jobs:
     env:
       KINOITE_BASE: ${{ needs.kernel_preflight.outputs.base_image }}
 
+    # packages: write is used only by the publishing steps, which run on the
+    # default branch. Pull requests from forks get a read-only token anyway.
     permissions:
-      contents: read
-      packages: write
+      contents: read  # check out the repository
+      packages: write  # push and sign the image on GHCR
 
     steps:
       # Action versions are pinned to commit SHAs; Dependabot proposes updates.
@@ -208,216 +85,98 @@ jobs:
       - name: Maximize build space
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
 
+      # just-version pins the just release this action installs (without
+      # it, the action picks the newest). Raise it by hand when needed: run
+      # `just check` with the new version first, since its formatter can
+      # change between releases.
       - name: Install just
-        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4.0.0
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with:
+          just-version: "1.59.0"
 
       - name: Check Just Syntax
-        shell: bash
-        run: |
-          just check
+        run: just check
 
-      - name: Image Name
-        id: image-name
-        run: |
-          IMAGE_NAME=$(just image_name)
-
-          echo "IMAGE_NAME=${IMAGE_NAME}" >> $GITHUB_ENV
-
-      - name: Default Tag
-        id: gen-default-tag
-        run: |
-          DEFAULT_TAG=$(just generate-default-tag)
-
-          echo "DEFAULT_TAG=${DEFAULT_TAG}" >> $GITHUB_ENV
-
-      - name: Prepare environment
-        run: |
-          # Lowercase the image uri https://github.com/macbre/push-to-ghcr/issues/12
-          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> ${GITHUB_ENV}
-          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> ${GITHUB_ENV}
+      # Writes IMAGE_NAME, DEFAULT_TAG and a lower-cased IMAGE_REGISTRY to
+      # the environment of every later step.
+      - name: Set image name and tag
+        run: bash ci/set-image-env.sh
 
       # PRs and builds from non-default branches never receive the release key.
       - name: Prepare test module signing key
         if: github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          signing_dir="${RUNNER_TEMP}/atomic-hat-signing"
-          mkdir -p "${signing_dir}"
-          openssl req -new -x509 -newkey rsa:2048 -sha256 -days 2 -noenc \
-            -subj '/CN=Atomic Hat CI test only/' \
-            -addext 'basicConstraints=critical,CA:FALSE' \
-            -addext 'keyUsage=critical,digitalSignature' \
-            -addext 'extendedKeyUsage=codeSigning,1.3.6.1.4.1.2312.16.1.2' \
-            -keyout "${signing_dir}/module.key" \
-            -outform DER -out "${signing_dir}/module.der"
-          echo "MODULE_SIGNING_KEY_FILE=${signing_dir}/module.key" >> "${GITHUB_ENV}"
-          echo "MODULE_SIGNING_CERT_FILE=${signing_dir}/module.der" >> "${GITHUB_ENV}"
+        run: bash ci/prepare-module-key.sh test
 
       - name: Prepare release module signing key
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        shell: bash
         env:
           MODULE_SIGNING_KEY: ${{ secrets.MODULE_SIGNING_KEY }}
-        run: |
-          set -euo pipefail
-          umask 077
-          if [[ -z "${MODULE_SIGNING_KEY}" ]]; then
-            echo '::error::Set the MODULE_SIGNING_KEY repository secret before publishing.'
-            exit 1
-          fi
-          signing_dir="${RUNNER_TEMP}/atomic-hat-signing"
-          mkdir -p "${signing_dir}"
-          printf '%s\n' "${MODULE_SIGNING_KEY}" > "${signing_dir}/module.key"
-          echo "MODULE_SIGNING_KEY_FILE=${signing_dir}/module.key" >> "${GITHUB_ENV}"
-          echo "MODULE_SIGNING_CERT_FILE=${GITHUB_WORKSPACE}/atomic-hat.der" >> "${GITHUB_ENV}"
+        run: bash ci/prepare-module-key.sh release
 
       # Compiles and signs the NVIDIA module in a builder stage, then builds
       # the clean runtime from a fresh base (see the Containerfile). Same
       # recipe as a local build; the signing files come from the step above.
       - name: Build final Atomic Hat desktop image
         id: build-image
-        shell: bash
-        run: |
-          set -euo pipefail
-          just build \
-            "${IMAGE_NAME}" \
-            "${DEFAULT_TAG}"
+        run: just build "${IMAGE_NAME}" "${DEFAULT_TAG}"
 
       # The private key is only needed by the build above; delete it before
       # anything else runs, even if the build failed.
       - name: Remove module signing files
         if: always()
-        shell: bash
         run: rm -rf "${RUNNER_TEMP}/atomic-hat-signing"
 
-      # Existing Containerfile lint may print warnings without failing. Reject
-      # unresolved warnings in the assembled final image before rechunking.
+      # The Containerfile's own lint may print warnings without failing.
+      # Reject any warning in the assembled image before rechunking.
       - name: Require warning-free final bootc lint
-        shell: bash
-        run: |
-          set -euo pipefail
-          image="${IMAGE_NAME}:${DEFAULT_TAG}"
-          lint_output="$(podman run --rm --entrypoint bootc "$image" container lint 2>&1)"
-          printf '%s\n' "$lint_output"
-          if grep -Eq '^Lint warning:|^Warnings: [1-9][0-9]*' <<< "$lint_output"; then
-            echo '::error title=bootc lint::Final runtime has unresolved lint warnings'
-            exit 1
-          fi
-          echo 'PASS: final runtime has no bootc lint warnings'
+        run: bash ci/check-bootc-lint.sh "${IMAGE_NAME}:${DEFAULT_TAG}"
 
       # Snapshot every installed RPM (with version) before rechunking.
       - name: Record final RPM inventory before rechunk
-        shell: bash
-        run: |
-          set -euo pipefail
-          podman run --rm --entrypoint rpm "${IMAGE_NAME}:${DEFAULT_TAG}" \
-            -qa --qf '%{NAME}.%{ARCH} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n' \
-            | sort > "${RUNNER_TEMP}/atomic-hat-rpms-before.txt"
-          echo "Recorded $(wc -l < "${RUNNER_TEMP}/atomic-hat-rpms-before.txt") RPMs"
+        run: bash ci/rpm-inventory.sh record "${IMAGE_NAME}:${DEFAULT_TAG}"
 
       - name: Record OCI metadata before rechunk
         id: oci-metadata
-        shell: bash
-        run: |
-          set -euo pipefail
-          info="$(podman image inspect "${IMAGE_NAME}:${DEFAULT_TAG}")"
-          version="$(jq -er '.[0].Labels["org.opencontainers.image.version"]' <<< "${info}")"
-          revision="$(jq -er '.[0].Labels["org.opencontainers.image.revision"]' <<< "${info}")"
-          test "${revision}" = "${GITHUB_SHA}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          echo "Image version: ${version}"
-          echo "Git revision: ${revision}"
+        run: bash ci/oci-metadata.sh record "${IMAGE_NAME}:${DEFAULT_TAG}"
 
-      # Rechunk the validated runtime before publication.
+      # Rechunk the validated runtime before publication. Every check after
+      # this one re-checks the rechunked image.
       - name: Rechunk with Chunkah
         id: rechunk
-        run: |
-          just rechunk \
-            ${IMAGE_NAME} \
-            ${DEFAULT_TAG}
+        run: just rechunk "${IMAGE_NAME}" "${DEFAULT_TAG}"
 
       - name: Validate rechunked bootc image
-        shell: bash
-        run: |
-          set -euo pipefail
-          image="${IMAGE_NAME}:${DEFAULT_TAG}"
-          test "$(podman image inspect "$image" --format '{{ index .Config.Labels "containers.bootc" }}')" = 1
-          lint_output="$(podman run --rm --entrypoint bootc "$image" container lint 2>&1)"
-          printf '%s\n' "$lint_output"
-          if grep -Eq '^Lint warning:|^Warnings: [1-9][0-9]*' <<< "$lint_output"; then
-            echo '::error title=bootc lint::Rechunked image has unresolved lint warnings'
-            exit 1
-          fi
-          echo 'PASS: rechunked runtime has no bootc lint warnings'
+        run: bash ci/check-bootc-lint.sh "${IMAGE_NAME}:${DEFAULT_TAG}"
 
+      # The same final validator the Containerfile runs, now on the
+      # rechunked image (mounted read-only, run with the image's own bash).
       - name: Verify rechunked NVIDIA modules and applications
-        shell: bash
         run: |
-          set -euo pipefail
-          podman run --rm \
-            --entrypoint /bin/bash \
+          podman run --rm --entrypoint /bin/bash \
             -v "${GITHUB_WORKSPACE}/build_files/validate-final.sh:/run/atomic-hat-validate.sh:ro" \
             "${IMAGE_NAME}:${DEFAULT_TAG}" /run/atomic-hat-validate.sh
 
       - name: Compare RPM inventory after rechunk
-        shell: bash
-        run: |
-          set -euo pipefail
-          podman run --rm --entrypoint rpm "${IMAGE_NAME}:${DEFAULT_TAG}" \
-            -qa --qf '%{NAME}.%{ARCH} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n' \
-            | sort > "${RUNNER_TEMP}/atomic-hat-rpms-after.txt"
-          diff -u \
-            "${RUNNER_TEMP}/atomic-hat-rpms-before.txt" \
-            "${RUNNER_TEMP}/atomic-hat-rpms-after.txt"
-          echo "PASS: all installed RPMs and versions survived rechunking"
+        run: bash ci/rpm-inventory.sh compare "${IMAGE_NAME}:${DEFAULT_TAG}"
 
       - name: Diagnose OCI metadata after rechunk
-        shell: bash
         env:
           EXPECTED_VERSION: ${{ steps.oci-metadata.outputs.version }}
-        run: |
-          set -euo pipefail
-          podman image inspect "${IMAGE_NAME}:${DEFAULT_TAG}" | jq -S '
-            .[0].Labels | with_entries(select(
-              .key | startswith("org.opencontainers.image.") or . == "containers.bootc"
-            ))
-          '
-          podman image inspect "${IMAGE_NAME}:${DEFAULT_TAG}" | jq -er \
-            --arg version "${EXPECTED_VERSION}" \
-            --arg revision "${GITHUB_SHA}" '
-              .[0].Labels as $labels |
-              [
-                {name: "version", pass: ($labels["org.opencontainers.image.version"] == $version)},
-                {name: "revision", pass: ($labels["org.opencontainers.image.revision"] == $revision)},
-                {name: "title", pass: (($labels["org.opencontainers.image.title"] // "") | length > 0)},
-                {name: "created", pass: (($labels["org.opencontainers.image.created"] // "") | length > 0)},
-                {name: "containers.bootc", pass: (($labels["containers.bootc"] // "") | length > 0)}
-              ] as $checks |
-              ($checks | map("\(.name): \(if .pass then "PASS" else "FAIL" end)") | .[]),
-              ($checks | all(.pass))
-            '
+        run: bash ci/oci-metadata.sh check "${IMAGE_NAME}:${DEFAULT_TAG}" "${EXPECTED_VERSION}"
+
+      # Space-separated tags, e.g. "latest-<sha> latest-<date>-<sha> ...".
       - name: Generate Build Tags
         id: gen-build-tags
         run: |
-          alias_tags="$(just generate-build-tags \
-                        ${IMAGE_NAME} \
-                        ${DEFAULT_TAG})"
-
-          echo "Tags for this Action..."
-          echo "${alias_tags}"
-          echo "alias_tags=${alias_tags}" >> $GITHUB_OUTPUT
+          alias_tags="$(just generate-build-tags "${IMAGE_NAME}" "${DEFAULT_TAG}")"
+          echo "Tags for this build: ${alias_tags}"
+          echo "alias_tags=${alias_tags}" >> "${GITHUB_OUTPUT}"
 
       - name: Tag Image
         id: tag-images
         env:
           ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
-        run: |
-          just tag-images \
-            "${IMAGE_NAME}" \
-            "${DEFAULT_TAG}" \
-            "${ALIAS_TAGS}"
+        run: just tag-images "${IMAGE_NAME}" "${DEFAULT_TAG}" "${ALIAS_TAGS}"
 
       # These `if` statements are so that pull requests for your custom images do not make it publish any packages under your name without you knowing
       # They also check if the runner is on the default branch so that things like the merge queue (if you enable it), are going to work
@@ -437,22 +196,7 @@ jobs:
       - name: Push To GHCR (by digest, untagged)
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         id: push-image
-        shell: bash
-        run: |
-          set -euox pipefail
-          # A registry push needs a tag or a digest, and the digest is only
-          # known once the image is compressed. So write the image to a local
-          # OCI directory first, which fixes its manifest and digest...
-          layout="${RUNNER_TEMP}/atomic-hat-oci"
-          podman push "${IMAGE_NAME}:${DEFAULT_TAG}" "oci:${layout}:image"
-          digest="sha256:$(skopeo inspect --raw "oci:${layout}:image" | sha256sum | cut -d' ' -f1)"
-          # ...then upload exactly that manifest by digest. --preserve-digests
-          # makes skopeo fail rather than change (and so re-digest) the image.
-          skopeo copy --preserve-digests "oci:${layout}:image" \
-            "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}@${digest}"
-          rm -rf "${layout}"
-
-          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+        run: bash ci/push-by-digest.sh "${IMAGE_NAME}:${DEFAULT_TAG}" "${IMAGE_REGISTRY}/${IMAGE_NAME}"
 
       # Installed on every run: pull requests use it for the signing test below.
       # No cosign-release input: the installer's default is checked against a
@@ -470,7 +214,8 @@ jobs:
         if: github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
         run: bash build_files/test-image-signing.sh "${IMAGE_NAME}:${DEFAULT_TAG}"
 
-      # Keep these flags in step with build_files/test-image-signing.sh.
+      # Flags and why: see the script, and keep them in step with
+      # build_files/test-image-signing.sh.
       - name: Sign container image
         id: sign-image
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
@@ -478,12 +223,7 @@ jobs:
           COSIGN_EXPERIMENTAL: false
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           DIGEST: ${{ steps.push-image.outputs.digest }}
-        run: |
-          # https://github.com/containers/container-libs/issues/388
-          # https://github.com/coreos/rpm-ostree/issues/5509
-          # use old bundle format, so we can use newer cosign 3.X.X instead of 2.X.X
-          cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY ${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}
-
+        run: bash ci/sign-image.sh "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${DIGEST}"
 
       # Check the signature exactly as an installed system will: the image's
       # policy.json demands a Cosign signature by cosign.pub for this
@@ -502,20 +242,10 @@ jobs:
           bash build_files/verify-published-signature.sh \
             "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${DIGEST}" cosign.pub
 
-      # Runs only if signing and verification passed. Each copy re-uses the
-      # uploaded layers and only writes the tag; --preserve-digests makes it
-      # fail rather than tag anything but the signed digest. `latest` last.
+      # Runs only if signing and verification passed. `latest` is moved last.
       - name: Tag signed image
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        shell: bash
         env:
           ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
           DIGEST: ${{ steps.push-image.outputs.digest }}
-        run: |
-          set -euox pipefail
-          repo="${IMAGE_REGISTRY}/${IMAGE_NAME}"
-          for tag in ${ALIAS_TAGS}; do
-            [[ "${tag}" == "${DEFAULT_TAG}" ]] && continue
-            skopeo copy --preserve-digests "docker://${repo}@${DIGEST}" "docker://${repo}:${tag}"
-          done
-          skopeo copy --preserve-digests "docker://${repo}@${DIGEST}" "docker://${repo}:${DEFAULT_TAG}"
+        run: bash ci/tag-signed-image.sh "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${DIGEST}" "${DEFAULT_TAG}" "${ALIAS_TAGS}"
