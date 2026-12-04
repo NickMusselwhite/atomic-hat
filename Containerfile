@@ -83,6 +83,16 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     bash /ctx/install-signature-policy.sh image /ctx/signing-keys/cosign.pub \
       $(find /ctx/signing-keys -name 'cosign-*.pub' | sort)
 
+# Name the boot menu entry "Atomic Hat 45 (<build date>, build <n>)" instead
+# of Fedora's "Fedora Linux 45.<Fedora compose> (Kinoite)". Changes only
+# PRETTY_NAME in /usr/lib/os-release; explained in set-boot-name.sh.
+# Declared this late on purpose: the date changes every build, so every
+# step after these ARGs reruns, while the steps above stay cached.
+ARG BOOT_NAME_DATE
+ARG BOOT_NAME_BUILD
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    bash /ctx/set-boot-name.sh "${BOOT_NAME_DATE}" "${BOOT_NAME_BUILD}"
+
 # Clean the actual runtime filesystem after the /var/log cache mount is gone.
 # Removing /var/log/dnf5.log inside runtime-apps.sh only affects its cache
 # mount, not a log created in the earlier NVIDIA RPM installation layer.
