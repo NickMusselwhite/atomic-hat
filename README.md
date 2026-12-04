@@ -251,6 +251,7 @@ while it runs, because each was verified only for the current release:
 | [`.github/workflows/build.yml`](./.github/workflows/build.yml) | Daily and per-push build, checks, publish to GHCR and signing. Each step calls a script in `ci/` |
 | [`ci/`](./ci) | The workflow's steps as short, commented scripts: preflight checks, image checks, SBOM, push, sign, tag |
 | [`.github/workflows/lint.yml`](./.github/workflows/lint.yml), [`ci/lint.sh`](./ci/lint.sh) | Runs shellcheck, actionlint and zizmor on every pull request and push |
+| [`docs/github-settings.md`](docs/github-settings.md), [`.github/rulesets/`](./.github/rulesets) | GitHub settings the repo relies on: the main-only `release` environment for the signing keys, the ruleset on `main`, Dependabot alerts |
 | [`tools/`](./tools) | One-line Containerfiles pinning chunkah, syft and the linters by digest, so Dependabot can update them |
 | [`Justfile`](./Justfile) | `just build` and `just rechunk`, used by CI |
 

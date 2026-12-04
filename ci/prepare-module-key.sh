@@ -9,7 +9,7 @@
 #            runner, and a module signed with them only loads on a machine
 #            that has enrolled that certificate (none has).
 #   release  the default branch: write the real private key from the
-#            MODULE_SIGNING_KEY secret; its certificate is atomic-hat.der in
+#            MODULE_SIGNING_KEY secret (release environment); its certificate is atomic-hat.der in
 #            the repository, which users enroll as a Secure Boot MOK.
 #
 # The key is written under $RUNNER_TEMP with owner-only permissions; the
@@ -39,7 +39,7 @@ case "${mode}" in
         ;;
     release)
         if [[ -z "${MODULE_SIGNING_KEY:-}" ]]; then
-            echo '::error::Set the MODULE_SIGNING_KEY repository secret before publishing.'
+            echo '::error::MODULE_SIGNING_KEY is empty. It must be a secret of the release environment, and this job must run on main (docs/github-settings.md).'
             exit 1
         fi
         printf '%s\n' "${MODULE_SIGNING_KEY}" > "${signing_dir}/module.key"

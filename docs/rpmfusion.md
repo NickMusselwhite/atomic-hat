@@ -102,8 +102,9 @@ for the base image's kernel are unavailable.
 
 ## Secure Boot
 
-Default-branch release builds use the `MODULE_SIGNING_KEY` GitHub Actions
-repository secret and the public `atomic-hat.der` certificate in the repo
+Default-branch release builds use the `MODULE_SIGNING_KEY` secret of the
+`release` GitHub Actions environment (main only, see
+[github-settings.md](github-settings.md)) and the public `atomic-hat.der` certificate in the repo
 root. The secret contains the entire unencrypted PEM private key. These
 are separate from the template's Cosign `SIGNING_SECRET`, which signs the
 OCI image rather than kernel modules.

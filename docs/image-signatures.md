@@ -166,7 +166,8 @@ key must reach them inside an image signed by the old key.
 3. Let that image build, and `bootc upgrade` every machine onto it. Check
    with `jq '.transports.docker["ghcr.io/nickmusselwhite/atomic-hat"]' /usr/share/containers/policy.json`
    that both keys are listed.
-4. Switch over in one commit: replace `SIGNING_SECRET` with the contents of
+4. Switch over in one commit: replace the `SIGNING_SECRET` secret of the
+   `release` environment ([github-settings.md](github-settings.md)) with the contents of
    `cosign-next.key`, rename `cosign-next.pub` to `cosign.pub` (overwriting
    the old one). The next image is signed with, and trusts only, the new key.
 5. Upgrade again. Destroy the old private key.

@@ -66,6 +66,14 @@ jobs:
     name: Build and push image
     needs: kernel_preflight
     runs-on: ubuntu-26.04
+    # The two signing keys (MODULE_SIGNING_KEY, SIGNING_SECRET) are stored
+    # in the `release` environment, not as repository secrets. In the
+    # repository settings that environment only accepts the `main` branch,
+    # so GitHub refuses to hand its secrets to any other branch, even if a
+    # branch edits this file or the `if:` lines below. Pull requests and
+    # other branches get no environment (the empty string) and sign with
+    # throwaway keys instead. Setup: docs/github-settings.md.
+    environment: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') && 'release' || '' }}
     env:
       KINOITE_BASE: ${{ needs.kernel_preflight.outputs.base_image }}
 
