@@ -28,8 +28,26 @@ fetch "${r}/repodata/repomd.xml.asc" "${work}/repomd.xml.asc"
 gpg --quiet --import "${work}/gpg.key"
 gpg --status-fd 1 --verify "${work}/repomd.xml.asc" "${work}/repomd.xml" 2>/dev/null | grep -E 'VALIDSIG|BADSIG|ERRSIG' || true
 
-echo "== Sunshine packages in fedora/${FEDORA_VERSION}/x86_64"
-primary="$(grep -o 'href="[^"]*primary.xml[^"]*"' "${work}/repomd.xml" | head -1 | sed 's/href="//;s/"$//')"
-fetch "${r}/${primary}" "${work}/primary"
-case "${primary}" in *.gz) zcat "${work}/primary";; *.zst) zstd -dc "${work}/primary";; *.xz) xzcat "${work}/primary";; *) cat "${work}/primary";; esac |
-    grep -o '<location href="[^"]*"' | grep -i sunshine || echo "NO SUNSHINE PACKAGES"
+list_packages() {
+    local channel="$1" r m p primary
+    r="https://dl.cloudsmith.io/public/lizardbyte/${channel}/rpm/fedora/${FEDORA_VERSION}/x86_64"
+    m="${work}/repomd-${channel}.xml"; p="${work}/primary-${channel}"
+    fetch "${r}/repodata/repomd.xml" "${m}"
+    primary="$(grep -o 'href="[^"]*primary.xml[^"]*"' "${m}" | head -1 | sed 's/href="//;s/"$//')"
+    fetch "${r}/${primary}" "${p}"
+    echo "== ${channel}: Sunshine in fedora/${FEDORA_VERSION}/x86_64 (version-release, build time, file)"
+    case "${primary}" in *.gz) zcat "${p}";; *.zst) zstd -dc "${p}";; *.xz) xzcat "${p}";; *) cat "${p}";; esac |
+        python3 -c '
+import sys, re, datetime
+x = sys.stdin.read()
+for pkg in re.findall(r"<package .*?</package>", x, re.S):
+    name = re.search(r"<name>(.*?)</name>", pkg).group(1)
+    if name.lower() != "sunshine": continue
+    v = re.search(r"<version [^>]*ver=\"([^\"]*)\" rel=\"([^\"]*)\"", pkg)
+    t = re.search(r"<time file=\"(\d+)\" build=\"(\d+)\"", pkg)
+    loc = re.search(r"<location href=\"([^\"]*)\"", pkg).group(1)
+    print(v.group(1) + "-" + v.group(2), datetime.datetime.utcfromtimestamp(int(t.group(2))).date(), loc)
+' | sort -k2
+}
+list_packages stable
+list_packages beta
