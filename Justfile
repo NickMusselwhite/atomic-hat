@@ -96,6 +96,15 @@ build $target_image=image_name $tag=default_tag:
     fi
     echo "Kinoite base: ${KINOITE_BASE}"
     BUILD_ARGS+=(--build-arg "KINOITE_BASE=${KINOITE_BASE}")
+    # Readable boot menu name, e.g. "Atomic Hat 45 (2026-12-03, build 123)".
+    # The number is the GitHub Actions run, so it matches the CI build page;
+    # any build outside CI is labelled "local build". See set-boot-name.sh.
+    BUILD_ARGS+=(--build-arg "BOOT_NAME_DATE=$(date -u +%Y-%m-%d)")
+    if [[ -n "${GITHUB_RUN_NUMBER:-}" && -z "$(git status -s)" ]]; then
+        BUILD_ARGS+=(--build-arg "BOOT_NAME_BUILD=${GITHUB_RUN_NUMBER}")
+    else
+        BUILD_ARGS+=(--build-arg "BOOT_NAME_BUILD=local")
+    fi
     LABELS=()
     if [[ -z "$(git status -s)" ]]; then
         GIT_SHA=$(git rev-parse --short=12 HEAD)
