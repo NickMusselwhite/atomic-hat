@@ -19,12 +19,14 @@ updates:
 
   # Container images pinned (tag and digest) by a one-line Containerfile:
   #   tools/chunkah      the rechunker read by `just rechunk`
+  #   tools/syft         the SBOM generator run by ci/sbom.sh
   #   tools/shellcheck,  the linters run by ci/lint.sh
   #   tools/actionlint,
   #   tools/zizmor
   - package-ecosystem: "docker"
     directories:
       - "/tools/chunkah"
+      - "/tools/syft"
       - "/tools/shellcheck"
       - "/tools/actionlint"
       - "/tools/zizmor"

@@ -3,8 +3,9 @@ set -euo pipefail
 
 # Rehearse release signing in a pull request, before anything is published.
 #
-# Usage: test-image-signing.sh IMAGE
+# Usage: test-image-signing.sh IMAGE SBOM
 #   IMAGE is the freshly built Atomic Hat image (local podman storage).
+#   SBOM  is that image's SBOM, written by ci/sbom.sh.
 #
 # On main, CI signs the published image with `cosign sign` and the installed
 # system checks that signature on `bootc upgrade` (docs/image-signatures.md).
@@ -19,9 +20,14 @@ set -euo pipefail
 #      (the tool bootc uses to pull) to fetch the probe as
 #      ghcr.io/nickmusselwhite/atomic-hat. It must accept the throwaway key's
 #      signature, and must reject the same signature checked against a
-#      different key.
-# If a cosign update changes the signature format, or the image's policy
-# stops demanding or stops accepting signatures, this fails in the PR.
+#      different key;
+#   4. attach SBOM to the probe as a signed attestation, with the release
+#      `cosign attest` flags (ci/attest-sbom.sh), and fetch it back with
+#      build_files/fetch-verified-sbom.sh, as release CI does. It must come back
+#      unchanged with the throwaway key, and be refused with a different key.
+# If a cosign update changes the signature or attestation format, or the
+# image's policy stops demanding or stops accepting signatures, this fails in
+# the PR.
 #
 # Only the public key file is swapped (mounted over the baked one); the policy
 # itself is used as built. The probe is signed instead of the real image
@@ -29,6 +35,7 @@ set -euo pipefail
 # and pulling a desktop image would add minutes of CI time for no extra check.
 
 image="$1"
+sbom="$2"
 here="$(dirname "$(readlink -f "$0")")"
 
 # The repository the baked policy protects, e.g. ghcr.io/nickmusselwhite/atomic-hat
@@ -121,3 +128,29 @@ if ! grep -q 'Source image rejected' <<< "$output"; then
     exit 1
 fi
 echo "PASS: the image's policy rejects a signature from a different key"
+
+# 4. Attest the probe with this build's SBOM. Keep these flags in step with
+#    ci/attest-sbom.sh (CI step "Attach signed SBOM"). The attestation is
+#    stored under the local registry name: unlike `cosign sign`, `cosign
+#    attest` has no --sign-container-identity, and no policy.json reads it.
+COSIGN_PASSWORD='' COSIGN_PRIVATE_KEY="$(< "$work/ci.key")" \
+    cosign attest -y --type spdxjson --predicate "$sbom" \
+    --new-bundle-format=false --use-signing-config=false --tlog-upload=false \
+    --key env://COSIGN_PRIVATE_KEY "${local_repo}@${digest}"
+
+if ! bash "$here/fetch-verified-sbom.sh" "$local_repo" "$digest" "$work/ci.pub" "$work/sbom.json" "$sbom"; then
+    echo "::error title=SBOM attestation::An SBOM attested the way release CI does it could not be fetched and verified"
+    exit 1
+fi
+echo "PASS: the SBOM attestation verifies with the signing key and matches the build's SBOM"
+
+if output="$(bash "$here/fetch-verified-sbom.sh" "$local_repo" "$digest" "$work/other.pub" "$work/sbom-other.json" 2>&1)"; then
+    echo "::error title=SBOM attestation::An SBOM attestation verified against the wrong key"
+    exit 1
+fi
+if ! grep -q 'no matching attestations' <<< "$output"; then
+    printf '%s\n' "$output"
+    echo "::error title=SBOM attestation::Unexpected failure while checking the wrong-key case"
+    exit 1
+fi
+echo "PASS: the SBOM attestation is refused with a different key"

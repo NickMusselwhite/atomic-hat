@@ -164,6 +164,13 @@ jobs:
           EXPECTED_VERSION: ${{ steps.oci-metadata.outputs.version }}
         run: bash ci/oci-metadata.sh check "${IMAGE_NAME}:${DEFAULT_TAG}" "${EXPECTED_VERSION}"
 
+      # List every package in the final image (SPDX JSON), with syft pinned
+      # in tools/syft. Runs in pull requests too; fails if the SBOM's RPMs
+      # differ from the image's RPM database. On main it is signed and
+      # attached to the image below ("Attach signed SBOM").
+      - name: Generate SBOM
+        run: bash ci/sbom.sh "${IMAGE_NAME}:${DEFAULT_TAG}" "${RUNNER_TEMP}/atomic-hat.spdx.json"
+
       # Space-separated tags, e.g. "latest-<sha> latest-<date>-<sha> ...".
       - name: Generate Build Tags
         id: gen-build-tags
@@ -212,7 +219,7 @@ jobs:
       # accepts it (and rejects another key). See the script for details.
       - name: Test image signing against the image's policy
         if: github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
-        run: bash build_files/test-image-signing.sh "${IMAGE_NAME}:${DEFAULT_TAG}"
+        run: bash build_files/test-image-signing.sh "${IMAGE_NAME}:${DEFAULT_TAG}" "${RUNNER_TEMP}/atomic-hat.spdx.json"
 
       # Flags and why: see the script, and keep them in step with
       # build_files/test-image-signing.sh.
@@ -242,7 +249,31 @@ jobs:
           bash build_files/verify-published-signature.sh \
             "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${DIGEST}" cosign.pub
 
-      # Runs only if signing and verification passed. `latest` is moved last.
+      # Sign the SBOM with the image signing key and attach it to the image
+      # digest (a Cosign attestation, tag sha256-<digest>.att). Before
+      # tagging, so `latest` never points at an image without its SBOM.
+      # Flags and why: see the script.
+      - name: Attach signed SBOM
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          DIGEST: ${{ steps.push-image.outputs.digest }}
+        run: bash ci/attest-sbom.sh "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${DIGEST}" "${RUNNER_TEMP}/atomic-hat.spdx.json"
+
+      # Download the SBOM the way a user would (README, "Software inventory"),
+      # check it is signed by cosign.pub for this digest, and that it is the
+      # SBOM generated above.
+      - name: Verify published SBOM
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          DIGEST: ${{ steps.push-image.outputs.digest }}
+        run: |
+          bash build_files/fetch-verified-sbom.sh \
+            "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${DIGEST}" cosign.pub \
+            "${RUNNER_TEMP}/atomic-hat-published.spdx.json" "${RUNNER_TEMP}/atomic-hat.spdx.json"
+
+      # Runs only if signing, the SBOM and both verifications passed.
+      # `latest` is moved last.
       - name: Tag signed image
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         env:

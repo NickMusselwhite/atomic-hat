@@ -1,0 +1,8 @@
+# Pin for syft, used by ci/sbom.sh to list every package in the finished
+# image (the SBOM, or software bill of materials, attached to each release).
+# This file is never built: ci/sbom.sh reads the image from the FROM line.
+#
+# It is a Containerfile only so that Dependabot (.github/dependabot.yml,
+# "docker" ecosystem) can see it and propose updates, tag and digest together.
+# The digest names exactly one image; a tag alone could be repointed.
+FROM docker.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a
