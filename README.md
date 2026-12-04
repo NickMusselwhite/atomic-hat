@@ -118,6 +118,23 @@ stored in `org.opencontainers.image.revision`. The GitHub workflow checks
 that these labels survive rechunking, so `bootc status --verbose` can show
 the image version. The OCI digest remains the definitive image identifier.
 
+## Boot menu names
+
+Each deployment's boot menu entry is titled from `PRETTY_NAME` in the image's
+`/usr/lib/os-release`, followed by `(ostree:N)`, where 0 is the newest
+deployment and 1 the rollback. Fedora's value names the Fedora base compose
+(`Fedora Linux 45.20261204.0 (Kinoite)`), so
+[`set-boot-name.sh`](./build_files/set-boot-name.sh) replaces it with the
+build date and GitHub run number:
+
+```
+Atomic Hat 45 (2026-12-03, build 123) (ostree:0)
+Atomic Hat 45 (2026-12-02, build 122) (ostree:1)
+```
+
+Only `PRETTY_NAME` changes; `ID=fedora`, `VERSION_ID` and the rest stay
+Fedora's. The Fedora compose is still in `VERSION` and `OSTREE_VERSION`.
+
 ## Known boot-time warnings and expected failures
 
 The following messages have been observed on atomic-hat systems. They can be
@@ -174,6 +191,7 @@ service is masked or otherwise modified by this documentation.
 | [`build_files/repo-keys.sh`](./build_files/repo-keys.sh) | Pinned signing keys for the 1Password and Sunshine repositories ([docs](docs/third-party-repos.md)) |
 | [`build_files/install-signature-policy.sh`](./build_files/install-signature-policy.sh) | Makes `bootc upgrade` require the Cosign signature ([docs](docs/image-signatures.md)) |
 | [`build_files/test-image-signing.sh`](./build_files/test-image-signing.sh) | Pull requests: checks a CI-style Cosign signature against the built image's policy ([docs](docs/image-signatures.md)) |
+| [`build_files/set-boot-name.sh`](./build_files/set-boot-name.sh) | Names the boot menu entry after the build date and run number |
 | [`build_files/validate-final.sh`](./build_files/validate-final.sh) | Checks the finished image, before and after rechunking |
 | [`system_files/`](./system_files) | Files copied into the image: repo definitions, kernel arguments, tmpfiles |
 | [`.github/workflows/build.yml`](./.github/workflows/build.yml) | Daily and per-push build, checks, publish to GHCR and signing |
