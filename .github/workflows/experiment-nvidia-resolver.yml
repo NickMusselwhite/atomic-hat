@@ -1,0 +1,149 @@
+---
+name: Experiment - NVIDIA metadata-only resolution
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'experiments/nvidia-resolver/**'
+      - '.github/workflows/experiment-nvidia-resolver.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Maximize build space
+        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+      - name: Pin common Kinoite base
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          digest="$(skopeo inspect --format '{{.Digest}}' docker://quay.io/fedora/fedora-kinoite:45)"
+          [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "KINOITE_BASE=quay.io/fedora/fedora-kinoite@${digest}" >> "${GITHUB_ENV}"
+          mkdir "${RUNNER_TEMP}/nvidia-resolver"
+      - name: Pull common pinned base once
+        shell: bash
+        run: |
+          set -euo pipefail
+          time podman pull "${KINOITE_BASE}"
+      - name: Predict build inventory in two independent containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/nvidia-resolver"
+          mkdir "${out}/repeat"
+          resolve() {
+            podman run --rm --pull=never --entrypoint /bin/bash \
+              -v "${GITHUB_WORKSPACE}/experiments/nvidia-resolver:/experiment:ro" \
+              -v "${GITHUB_WORKSPACE}/system_files/etc/rpm/macros.nvidia-open:/experiment-inputs/macros.nvidia-open:ro" \
+              -v "$1:/experiment-output" \
+              "${KINOITE_BASE}" /experiment/resolve.sh
+          }
+          # Each container starts from the same untouched base. No DNF
+          # metadata cache or installed state is shared between them.
+          echo 'First independent resolution (base already pulled):'
+          time resolve "${out}"
+          echo 'Second independent resolution (base already pulled):'
+          time resolve "${out}/repeat"
+      - name: Generate and test experimental early identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 experiments/nvidia-resolver/fingerprint.py \
+            "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/nvidia-resolver"
+      - name: Build unchanged production preparation stage for comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          time podman build --no-cache --layers=true --pull=newer --target nvidia-prep \
+            --build-arg "KINOITE_BASE=${KINOITE_BASE}" \
+            --secret "id=module_signing_cert,src=${GITHUB_WORKSPACE}/atomic-hat.der" \
+            --file Containerfile --tag localhost/atomic-hat:nvidia-resolver-reference .
+          podman run --rm --pull=never --entrypoint /bin/bash \
+            -v "${GITHUB_WORKSPACE}/experiments/nvidia-resolver:/experiment:ro" \
+            -v "${RUNNER_TEMP}/nvidia-resolver:/experiment-output" \
+            localhost/atomic-hat:nvidia-resolver-reference -euo pipefail -c '
+              identity=/usr/share/atomic-hat/build-artifacts/nvidia-identity
+              cp "${identity}/installed-rpms.txt" /experiment-output/actual-rpms.txt
+              cp "${identity}/rpm-config.txt" /experiment-output/actual-akmods-showrc.txt
+              cp "${identity}/candidate.txt" /experiment-output/actual-candidate.txt
+              cp "${identity}/cache-key.txt" /experiment-output/actual-cache-key.txt
+              LC_ALL=C python3 /experiment/snapshot.py /experiment-output actual
+            '
+      - name: Compare predicted and actual package identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}/nvidia-resolver"
+          test -s predicted-rpms.txt
+          test -s actual-rpms.txt
+          echo "Predicted RPMs: $(wc -l < predicted-rpms.txt)"
+          echo "Actual RPMs: $(wc -l < actual-rpms.txt)"
+          sha256sum predicted-rpms.txt actual-rpms.txt transaction.tsv
+          if diff -u actual-rpms.txt predicted-rpms.txt; then
+            echo 'MATCH: predicted and actual installed RPM inventories are identical'
+          else
+            status=$?
+            [[ "${status}" == 1 ]] || exit "${status}"
+            echo 'NOTE: raw inventories differ; compare software and imported signing keys separately'
+          fi
+          for side in predicted actual; do
+            grep -v '^gpg-pubkey-' "${side}-rpms.txt" > "${side}-software.txt"
+            grep '^gpg-pubkey-' "${side}-rpms.txt" > "${side}-imported-keys.txt" || [[ $? == 1 ]]
+          done
+          if diff -u actual-software.txt predicted-software.txt; then
+            echo 'MATCH: predicted and actual software package inventories are identical'
+          else
+            status=$?
+            [[ "${status}" == 1 ]] || exit "${status}"
+            echo '::warning::Software prediction differs from actual preparation'
+          fi
+          echo 'Newly imported RPM signing key records:'
+          comm -13 predicted-imported-keys.txt actual-imported-keys.txt | tee newly-imported-keys.txt
+          while IFS= read -r record; do
+            [[ -n "${record}" ]] || continue
+            fingerprint="${record#gpg-pubkey-0:}"
+            fingerprint="${fingerprint%%-*}"
+            if awk -F '\t' -v f="${fingerprint}" '$1 == f { print; found=1 } END { exit !found }' resolver-repo-key-fingerprints.tsv; then
+              echo "MATCH: newly imported key ${fingerprint} present in resolver key files"
+            else
+              echo "::warning::Could not map newly imported key ${fingerprint} to resolver public key files"
+            fi
+          done < newly-imported-keys.txt
+          echo 'Repository public-key file differences:'
+          diff -u resolver-repo-key-files.tsv actual-repo-key-files.tsv || [[ $? == 1 ]]
+          echo 'RPM configuration file changes (with actual package owner):'
+          cat actual-rpm-config-changes.tsv
+          # Check whether each changed configuration file belongs to an RPM
+          # with a selected checksum. Removed files are intentionally flagged.
+          awk -F '\t' 'NF == 3 { print $2 }' transaction.tsv | sort -u > selected-checksum-owners.txt
+          awk -F '\t' '{ print $3 }' actual-rpm-config-changes.tsv | sort -u > config-change-owners.txt
+          comm -23 config-change-owners.txt selected-checksum-owners.txt > unaccounted-config-owners.txt
+          if [[ -s unaccounted-config-owners.txt ]]; then
+            cat unaccounted-config-owners.txt
+            echo '::warning::Some RPM configuration changes have no selected package checksum'
+          else
+            echo 'MATCH: all observed RPM configuration change owners are covered by selected package checksums'
+          fi
+          echo 'Effective RPM configuration hashes (root before/after, actual akmods):'
+          sha256sum resolver-root-showrc.txt actual-root-showrc.txt actual-akmods-showrc.txt
+          echo 'Actual source archive hash:'
+          grep '^nvidia-source-sha256=' actual-candidate.txt
+          echo 'Selected package actions and repository checksums:'
+          cat transaction.tsv
+          echo "Experimental early key: $(cat early-key.txt)"
+          echo "Production preparation key: $(cat actual-cache-key.txt)"
+          echo 'NOTE: distinct fingerprint algorithms; equality is neither expected nor required'
+          echo 'NOTE: these comparisons are evidence only; early cache restoration remains disabled'
