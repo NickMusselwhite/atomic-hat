@@ -82,8 +82,13 @@ podman run --rm --network=none \
 rpms_in_image="${out_dir}/rpms-image.txt"
 rpms_in_sbom="${out_dir}/rpms-sbom.txt"
 
+# gpg-pubkey entries are left out: they are the repository signing keys the
+# build imported (RPM Fusion, 1Password, ...), which rpm stores as pseudo-
+# packages with arch "(none)". They are not installed software, and syft
+# correctly does not list them.
 podman run --rm --network=none --entrypoint rpm "${image}" \
     -qa --qf '%{NAME}.%{ARCH} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n' |
+    { grep -v '^gpg-pubkey\.' || true; } |
     sort > "${rpms_in_image}"
 
 jq -r '
