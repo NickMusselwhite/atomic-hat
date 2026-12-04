@@ -434,17 +434,23 @@ jobs:
 
           echo "digest=${digest}" >> $GITHUB_OUTPUT
 
-      # This section is optional and only needs to be enabled if you plan on distributing
-      # your project for others to consume. You will need to create a public and private key
-      # using Cosign and save the private key as a repository secret in Github for this workflow
-      # to consume. For more details, review the image signing section of the README.
+      # Installed on every run: pull requests use it for the signing test below.
+      # No cosign-release input: the installer's default is checked against a
+      # SHA-256 hard-coded in the pinned installer commit, so bumping the
+      # installer (Dependabot) is what updates Cosign. A major Cosign bump
+      # arrives as a major installer bump and must pass the PR signing test.
       - name: Install Cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        with:
-          # be careful when upgrading major versions
-          cosign-release: 'v3.1.2'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4 (Cosign v3.1.5)
 
+      # Pull requests cannot sign or publish for real, so rehearse it: sign a
+      # probe image in a local registry with a throwaway key, the way the
+      # release step below does, and check the built image's own policy.json
+      # accepts it (and rejects another key). See the script for details.
+      - name: Test image signing against the image's policy
+        if: github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: bash build_files/test-image-signing.sh "${IMAGE_NAME}:${DEFAULT_TAG}"
+
+      # Keep these flags in step with build_files/test-image-signing.sh.
       - name: Sign container image
         id: sign-image
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
