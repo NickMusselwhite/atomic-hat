@@ -173,6 +173,7 @@ service is masked or otherwise modified by this documentation.
 | [`build_files/runtime-apps.sh`](./build_files/runtime-apps.sh), [`applications.sh`](./build_files/applications.sh) | Codecs and desktop applications for the published image |
 | [`build_files/repo-keys.sh`](./build_files/repo-keys.sh) | Pinned signing keys for the 1Password and Sunshine repositories ([docs](docs/third-party-repos.md)) |
 | [`build_files/install-signature-policy.sh`](./build_files/install-signature-policy.sh) | Makes `bootc upgrade` require the Cosign signature ([docs](docs/image-signatures.md)) |
+| [`build_files/test-image-signing.sh`](./build_files/test-image-signing.sh) | Pull requests: checks a CI-style Cosign signature against the built image's policy ([docs](docs/image-signatures.md)) |
 | [`build_files/validate-final.sh`](./build_files/validate-final.sh) | Checks the finished image, before and after rechunking |
 | [`system_files/`](./system_files) | Files copied into the image: repo definitions, kernel arguments, tmpfiles |
 | [`.github/workflows/build.yml`](./.github/workflows/build.yml) | Daily and per-push build, checks, publish to GHCR and signing |

@@ -82,6 +82,14 @@ image you ever pull. Flatpak does not use this file.
   digest, valid signature from `cosign.pub`. It also fails if the image was
   pushed to a repository other than the one hard-coded in the policy (a
   renamed or forked repository would otherwise be silently unprotected).
+- Pull requests have no signing key and publish nothing, so they run
+  [`build_files/test-image-signing.sh`](../build_files/test-image-signing.sh)
+  instead: it signs a tiny probe image in a local registry with a throwaway
+  key, using the release `cosign sign` flags, then has `skopeo` inside the
+  newly built image fetch it under the protected name. The image's own
+  policy must accept that signature and reject one checked against a
+  different key. A Cosign update or policy change that would break
+  `bootc upgrade` therefore fails the pull request, not the published image.
 
 You can run that script yourself before switching to a new image:
 
