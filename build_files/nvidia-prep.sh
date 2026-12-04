@@ -13,10 +13,14 @@ install -D -m 0644 \
     /ctx/system_files/etc/rpm/macros.nvidia-open \
     /etc/rpm/macros.nvidia-open
 
+# The base image must be the Fedora release named in fedora-version.sh.
+# shellcheck source=build_files/fedora-version.sh
+source /ctx/fedora-version.sh
 fedora_version="$(rpm -E %fedora)"
 architecture="$(rpm -E '%{_arch}')"
-if [[ "${fedora_version}" != 45 || "${architecture}" != x86_64 ]]; then
-    echo 'This package selection targets Fedora 45 on x86_64.' >&2
+if [[ "${fedora_version}" != "${FEDORA_VERSION}" || "${architecture}" != x86_64 ]]; then
+    echo "This package selection targets Fedora ${FEDORA_VERSION} on x86_64," >&2
+    echo "but the base image is Fedora ${fedora_version} on ${architecture}." >&2
     exit 1
 fi
 

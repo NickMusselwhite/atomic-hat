@@ -56,10 +56,14 @@ declare -A pinned_fingerprint=(
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 key_dir="${script_dir}/keys"
 
+# The system must be the Fedora release named in fedora-version.sh. The key
+# pins and the rpm 6 behaviour relied on below were checked for that release
+# (see "Upgrading Fedora" in README.md before changing it).
+# shellcheck source=build_files/fedora-version.sh
+source "${script_dir}/fedora-version.sh"
 fedora_version="$(rpm -E %fedora)"
-if [[ "${fedora_version}" != 45 ]]; then
-    # The pins, and the rpm 6 behaviour relied on below, were checked for 45.
-    echo "enable-rpmfusion.sh was reviewed for Fedora 45, not ${fedora_version}." >&2
+if [[ "${fedora_version}" != "${FEDORA_VERSION}" ]]; then
+    echo "enable-rpmfusion.sh expects Fedora ${FEDORA_VERSION} (fedora-version.sh), not ${fedora_version}." >&2
     exit 1
 fi
 

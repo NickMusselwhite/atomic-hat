@@ -20,6 +20,10 @@ The Containerfile has no default base, so a build cannot silently fall
 back to the moving `:45` tag. To rebuild against a specific older base,
 export `KINOITE_BASE=quay.io/fedora/fedora-kinoite@sha256:<digest>` first.
 
+The release number itself (45) is written in one place,
+[`build_files/fedora-version.sh`](./build_files/fedora-version.sh); see
+[Upgrading Fedora](#upgrading-fedora).
+
 The rechunker is pinned too: the single `FROM` line in
 [`tools/chunkah/Containerfile`](./tools/chunkah/Containerfile) names an exact
 digest, and `just rechunk` refuses to run without one. Dependabot opens a pull
@@ -113,7 +117,8 @@ and the [BlueBuild kargs notes](https://blue-build.org/reference/modules/kargs/)
 
 Clean-source builds already receive OCI title, creation time, description,
 and other labels from `just build`. The version label now has the form
-`45.YYYYMMDD.<GitHub-run-number>-<short-Git-SHA>`; the full commit ID is
+`45.YYYYMMDD.<GitHub-run-number>-<short-Git-SHA>` (the first number is
+the Fedora release from `build_files/fedora-version.sh`); the full commit ID is
 stored in `org.opencontainers.image.revision`. The GitHub workflow checks
 that these labels survive rechunking, so `bootc status --verbose` can show
 the image version. The OCI digest remains the definitive image identifier.
@@ -162,11 +167,38 @@ Inspect `systemctl --failed` and `journalctl -b -p err` for **additional**
 failures rather than treating every degraded boot as expected. No
 service is masked or otherwise modified by this documentation.
 
+## Upgrading Fedora
+
+The Fedora release is set once, as `FEDORA_VERSION=45` in
+[`build_files/fedora-version.sh`](./build_files/fedora-version.sh). The
+Kinoite base tag, the CI preflight containers, the image version label and
+the release checks in `nvidia-prep.sh` and `enable-rpmfusion.sh` all read
+it from there, so moving to Fedora 46 is a one-line change. Third-party
+`.repo` files use DNF's `$releasever`, so they follow automatically.
+
+Open that change as a pull request and let CI build it. Things to check
+while it runs, because each was verified only for the current release:
+
+- **Kinoite and NVIDIA:** the kernel preflight confirms the new release's
+  kernel headers and RPM Fusion's NVIDIA packages exist and resolve.
+- **RPM Fusion keys:** `enable-rpmfusion.sh` fails if the release packages
+  are not signed by the pinned keys; see the comments there before
+  changing a pin.
+- **Sunshine:** LizardByte's stable repository has packages for a new
+  Fedora release only after Sunshine's first release made after that
+  Fedora release. Until then the Sunshine step fails with "No match for
+  argument" ([third-party repositories](docs/third-party-repos.md)).
+- **rpm and Podman behaviour** that the scripts rely on (how imported keys
+  appear in the RPM database, where the signature policy is read from) is
+  described in comments that name Fedora 45. If the build passes, those
+  still hold; update the comments when you notice them.
+
 ## Repository layout
 
 | Path | What it does |
 | --- | --- |
 | [`Containerfile`](./Containerfile) | The two build stages described under "NVIDIA build" |
+| [`build_files/fedora-version.sh`](./build_files/fedora-version.sh) | The Fedora release the image is built on, the only place it is set ([upgrading](#upgrading-fedora)) |
 | [`build_files/nvidia-prep.sh`](./build_files/nvidia-prep.sh) | Installs the NVIDIA build toolchain (builder stage only) |
 | [`build_files/nvidia-build.sh`](./build_files/nvidia-build.sh) | Compiles, signs and verifies the NVIDIA module (builder stage only) |
 | [`build_files/enable-rpmfusion.sh`](./build_files/enable-rpmfusion.sh) | Enables RPM Fusion after checking pinned key fingerprints ([docs](docs/rpmfusion.md)) |
