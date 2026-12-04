@@ -171,6 +171,7 @@ service is masked or otherwise modified by this documentation.
 | [`build_files/nvidia-build.sh`](./build_files/nvidia-build.sh) | Compiles, signs and verifies the NVIDIA module (builder stage only) |
 | [`build_files/enable-rpmfusion.sh`](./build_files/enable-rpmfusion.sh) | Enables RPM Fusion after checking pinned key fingerprints ([docs](docs/rpmfusion.md)) |
 | [`build_files/runtime-apps.sh`](./build_files/runtime-apps.sh), [`applications.sh`](./build_files/applications.sh) | Codecs and desktop applications for the published image |
+| [`build_files/repo-keys.sh`](./build_files/repo-keys.sh) | Pinned signing keys for the 1Password and Sunshine repositories ([docs](docs/third-party-repos.md)) |
 | [`build_files/install-signature-policy.sh`](./build_files/install-signature-policy.sh) | Makes `bootc upgrade` require the Cosign signature ([docs](docs/image-signatures.md)) |
 | [`build_files/validate-final.sh`](./build_files/validate-final.sh) | Checks the finished image, before and after rechunking |
 | [`system_files/`](./system_files) | Files copied into the image: repo definitions, kernel arguments, tmpfiles |
