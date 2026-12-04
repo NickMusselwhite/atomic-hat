@@ -82,6 +82,10 @@ image you ever pull. Flatpak does not use this file.
   digest, valid signature from `cosign.pub`. It also fails if the image was
   pushed to a repository other than the one hard-coded in the policy (a
   renamed or forked repository would otherwise be silently unprotected).
+- CI uploads the image by digest with no tag, signs and verifies it, and only
+  then points `latest` and the other tags at that digest. If signing or
+  verification fails, every tag still points at the previous signed image,
+  so `bootc upgrade` keeps working instead of refusing an unsigned update.
 - Pull requests have no signing key and publish nothing, so they run
   [`build_files/test-image-signing.sh`](../build_files/test-image-signing.sh)
   instead: it signs a tiny probe image in a local registry with a throwaway

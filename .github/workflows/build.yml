@@ -188,12 +188,13 @@ jobs:
     permissions:
       contents: read
       packages: write
-      id-token: write
 
     steps:
       # Action versions are pinned to commit SHAs; Dependabot proposes updates.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false  # nothing below runs git with the token
 
       - name: Maximize build space
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
@@ -419,20 +420,30 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push To GHCR
+      # Publish in three steps so no tag ever points at an unsigned image:
+      #   1. here: upload the image by digest only, with no tag;
+      #   2. sign and verify that digest (steps below);
+      #   3. only then point the tags at it ("Tag signed image").
+      # If signing fails, `latest` keeps pointing at the last signed image.
+      - name: Push To GHCR (by digest, untagged)
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         id: push-image
-        env:
-          ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
+        shell: bash
         run: |
           set -euox pipefail
-          for tag in ${ALIAS_TAGS}; do
-            podman push --digestfile=/tmp/digestfile ${IMAGE_NAME}:${tag} ${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}
-          done
+          # A registry push needs a tag or a digest, and the digest is only
+          # known once the image is compressed. So write the image to a local
+          # OCI directory first, which fixes its manifest and digest...
+          layout="${RUNNER_TEMP}/atomic-hat-oci"
+          podman push "${IMAGE_NAME}:${DEFAULT_TAG}" "oci:${layout}:image"
+          digest="sha256:$(skopeo inspect --raw "oci:${layout}:image" | sha256sum | cut -d' ' -f1)"
+          # ...then upload exactly that manifest by digest. --preserve-digests
+          # makes skopeo fail rather than change (and so re-digest) the image.
+          skopeo copy --preserve-digests "oci:${layout}:image" \
+            "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}@${digest}"
+          rm -rf "${layout}"
 
-          digest=$(< /tmp/digestfile)
-
-          echo "digest=${digest}" >> $GITHUB_OUTPUT
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
 
       # Installed on every run: pull requests use it for the signing test below.
       # No cosign-release input: the installer's default is checked against a
@@ -481,3 +492,21 @@ jobs:
             build_files/install-signature-policy.sh
           bash build_files/verify-published-signature.sh \
             "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${DIGEST}" cosign.pub
+
+      # Runs only if signing and verification passed. Each copy re-uses the
+      # uploaded layers and only writes the tag; --preserve-digests makes it
+      # fail rather than tag anything but the signed digest. `latest` last.
+      - name: Tag signed image
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: bash
+        env:
+          ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
+          DIGEST: ${{ steps.push-image.outputs.digest }}
+        run: |
+          set -euox pipefail
+          repo="${IMAGE_REGISTRY}/${IMAGE_NAME}"
+          for tag in ${ALIAS_TAGS}; do
+            [[ "${tag}" == "${DEFAULT_TAG}" ]] && continue
+            skopeo copy --preserve-digests "docker://${repo}@${DIGEST}" "docker://${repo}:${tag}"
+          done
+          skopeo copy --preserve-digests "docker://${repo}@${DIGEST}" "docker://${repo}:${DEFAULT_TAG}"
