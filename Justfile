@@ -231,17 +231,9 @@ image_name $target_image=image_name:
 
     echo "${image_name}"
 
-# Runs shell check on all Bash scripts
+# Run shellcheck, actionlint and zizmor, exactly as CI does (needs podman)
 lint:
-    #!/usr/bin/env bash
-    set -eoux pipefail
-    # Check if shellcheck is installed
-    if ! command -v shellcheck &> /dev/null; then
-        echo "shellcheck could not be found. Please install it."
-        exit 1
-    fi
-    # Run shellcheck on all Bash scripts
-    find . -iname "*.sh" -type f -exec shellcheck "{}" ';'
+    bash ci/lint.sh
 
 # Runs shfmt on all Bash scripts
 format:

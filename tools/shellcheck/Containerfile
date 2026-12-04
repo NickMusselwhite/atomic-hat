@@ -1,0 +1,7 @@
+# Pin for shellcheck, used by ci/lint.sh (CI "Lint" workflow and `just lint`).
+# This file is never built: ci/lint.sh reads the image from the FROM line.
+#
+# It is a Containerfile only so that Dependabot (.github/dependabot.yml,
+# "docker" ecosystem) can see it and propose updates, tag and digest together.
+# The digest names exactly one image; a tag alone could be repointed.
+FROM docker.io/koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149

@@ -1,0 +1,7 @@
+# Settings for actionlint (run by ci/lint.sh).
+self-hosted-runner:
+  # Not a self-hosted runner: ubuntu-26.04 is a GitHub-hosted image that is
+  # newer than actionlint's built-in list of runner labels. Listing it here
+  # only stops the "unknown label" error; remove it once actionlint knows it.
+  labels:
+    - ubuntu-26.04

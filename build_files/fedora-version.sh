@@ -7,8 +7,8 @@
 #   - nvidia-prep.sh            refuses a base image of any other release
 #   - enable-rpmfusion.sh       refuses a base image of any other release
 #   - Justfile (just build)     the "45.YYYYMMDD..." image version label
-#   - .github/workflows/build.yml  the disposable Fedora container used for
-#                                  the kernel and RPM Fusion preflight checks
+#   - ci/run-in-fedora.sh       the disposable Fedora container CI uses for
+#                               the kernel and RPM Fusion preflight checks
 #
 # Upgrading to a new Fedora release is a change to the line below. Before
 # merging that change, re-check the items listed under "Upgrading Fedora" in

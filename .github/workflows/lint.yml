@@ -1,0 +1,42 @@
+---
+# Lint the repository's scripts and workflows on every pull request and on
+# every push to main. Everything runs in ci/lint.sh, which `just lint` also
+# runs locally, so the two cannot drift apart. The linters themselves are
+# container images pinned by digest under tools/ (updated by Dependabot).
+name: Lint
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Nothing in this workflow writes anywhere.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: shellcheck, actionlint, zizmor
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read  # read the repository; zizmor's API lookups are read-only
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false  # nothing below runs git with the token
+
+      # GH_TOKEN lets zizmor run its online audits (for example, actions
+      # with known vulnerabilities). This job's token can only read.
+      - name: Run linters
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/lint.sh
