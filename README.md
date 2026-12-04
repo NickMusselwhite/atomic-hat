@@ -123,6 +123,26 @@ stored in `org.opencontainers.image.revision`. The GitHub workflow checks
 that these labels survive rechunking, so `bootc status --verbose` can show
 the image version. The OCI digest remains the definitive image identifier.
 
+## Software inventory (SBOM)
+
+Every image published from `main` has a signed list of every package in it
+(an SPDX SBOM), attached to the image in the registry and signed with the
+same key as the image. Use it to check an image for known vulnerabilities
+without downloading the image. From a checkout of this repository, with
+`cosign`, `skopeo` and `jq` installed:
+
+```bash
+digest=$(skopeo inspect --format '{{.Digest}}' docker://ghcr.io/nickmusselwhite/atomic-hat:latest)
+bash build_files/fetch-verified-sbom.sh \
+    ghcr.io/nickmusselwhite/atomic-hat "$digest" cosign.pub atomic-hat.spdx.json
+grype sbom:atomic-hat.spdx.json --only-fixed
+```
+
+The script writes the file only if it is signed by `cosign.pub` and
+describes exactly that digest. Cosign warns that the transparency log is
+skipped; that is expected. See [docs/sbom.md](docs/sbom.md) for what is in
+it, how CI makes and checks it, and why it is not in the public log.
+
 ## Boot menu names
 
 Each deployment's boot menu entry is titled from `PRETTY_NAME` in the image's
@@ -224,13 +244,14 @@ while it runs, because each was verified only for the current release:
 | [`build_files/repo-keys.sh`](./build_files/repo-keys.sh) | Pinned signing keys for the 1Password and Sunshine repositories ([docs](docs/third-party-repos.md)) |
 | [`build_files/install-signature-policy.sh`](./build_files/install-signature-policy.sh) | Makes `bootc upgrade` require the Cosign signature ([docs](docs/image-signatures.md)) |
 | [`build_files/test-image-signing.sh`](./build_files/test-image-signing.sh) | Pull requests: checks a CI-style Cosign signature against the built image's policy ([docs](docs/image-signatures.md)) |
+| [`build_files/fetch-verified-sbom.sh`](./build_files/fetch-verified-sbom.sh) | Downloads a published image's SBOM after checking its signature ([docs](docs/sbom.md)) |
 | [`build_files/set-boot-name.sh`](./build_files/set-boot-name.sh) | Names the boot menu entry after the build date and run number |
 | [`build_files/validate-final.sh`](./build_files/validate-final.sh) | Checks the finished image, before and after rechunking |
 | [`system_files/`](./system_files) | Files copied into the image: repo definitions, kernel arguments, tmpfiles |
 | [`.github/workflows/build.yml`](./.github/workflows/build.yml) | Daily and per-push build, checks, publish to GHCR and signing. Each step calls a script in `ci/` |
-| [`ci/`](./ci) | The workflow's steps as short, commented scripts: preflight checks, image checks, push, sign, tag |
+| [`ci/`](./ci) | The workflow's steps as short, commented scripts: preflight checks, image checks, SBOM, push, sign, tag |
 | [`.github/workflows/lint.yml`](./.github/workflows/lint.yml), [`ci/lint.sh`](./ci/lint.sh) | Runs shellcheck, actionlint and zizmor on every pull request and push |
-| [`tools/`](./tools) | One-line Containerfiles pinning chunkah and the linters by digest, so Dependabot can update them |
+| [`tools/`](./tools) | One-line Containerfiles pinning chunkah, syft and the linters by digest, so Dependabot can update them |
 | [`Justfile`](./Justfile) | `just build` and `just rechunk`, used by CI |
 
 ## Building locally
