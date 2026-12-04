@@ -201,10 +201,11 @@ while it runs, because each was verified only for the current release:
 - **RPM Fusion keys:** `enable-rpmfusion.sh` fails if the release packages
   are not signed by the pinned keys; see the comments there before
   changing a pin.
-- **Sunshine:** LizardByte's stable repository has packages for a new
-  Fedora release only after Sunshine's first release made after that
-  Fedora release. Until then the Sunshine step fails with "No match for
-  argument" ([third-party repositories](docs/third-party-repos.md)).
+- **Sunshine:** comes from LizardByte's `beta` repository, which follows
+  `$releasever`. If it has no package for the new release yet, the Sunshine
+  step fails with "No match for argument". The note on stable vs beta in
+  [third-party repositories](docs/third-party-repos.md#why-sunshine-uses-the-beta-repository)
+  says when to revisit that choice.
 - **rpm and Podman behaviour** that the scripts rely on (how imported keys
   appear in the RPM database, where the signature policy is read from) is
   described in comments that name Fedora 45. If the build passes, those

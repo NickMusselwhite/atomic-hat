@@ -139,7 +139,10 @@ dnf5 install -y --setopt=install_weak_deps=False \
     virtiofsd \
     freerdp
 
-# Sunshine — official LizardByte beta Cloudsmith RPM repository.
+# Sunshine — official LizardByte beta Cloudsmith RPM repository. Beta, not
+# stable, because stable has no current build for Fedora 45 (only 0.14-0.17
+# from 2022); see "Why Sunshine uses the beta repository" in
+# docs/third-party-repos.md before switching.
 # Same checks as 1Password: pinned key, safe .repo settings, signed package.
 trust_pinned_repo_key /etc/pki/rpm-gpg/lizardbyte-beta.asc \
     "${lizardbyte_beta_fingerprint}" /etc/yum.repos.d/lizardbyte-beta.repo

@@ -96,6 +96,52 @@ The pin therefore proves "this is the key Cloudsmith uses for
 also means the key cannot change without a reviewed commit, even if
 Cloudsmith's key were replaced.
 
+## Why Sunshine uses the beta repository
+
+Sunshine is the most network-exposed application in the image, so the
+stable channel would normally be preferred. On 2026-12-04 the two
+LizardByte Cloudsmith repositories offered these Sunshine packages for
+Fedora 45 (x86_64), listed from each repository's signed metadata by a
+temporary CI job on [PR 57](https://github.com/NickMusselwhite/atomic-hat/pull/57):
+
+| Repository | Newest Sunshine | Other versions |
+| --- | --- | --- |
+| `lizardbyte/stable` | `0.17.0-1` (a 2022 release, no Fedora tag) | 0.14.0 to 0.16.0, same era |
+| `lizardbyte/beta` | `2026.1128.53041-1.fc45` (2026-11-28) | five other builds since 2026-10-06 |
+
+Switching to stable today would install a Sunshine several years older than
+the current one. For a program that accepts connections from the network,
+missing years of fixes is the larger risk than running a prerelease, so the
+image stays on beta.
+
+Sunshine's own install guide says why: "Stable builds are only available if
+the Sunshine release was made after the Fedora version release", and
+recommends the beta repository for that reason
+(<https://docs.lizardbyte.dev/projects/sunshine/latest/md_docs_2getting__started.html>).
+The latest stable release on GitHub (v2026.914.233613) predates Fedora 45's
+release and was not published to the stable repository for Fedora 45.
+
+**When to revisit:** after LizardByte publishes a stable release newer than
+the last beta build in use. Check that the stable repository lists a
+`.fc45` (or later) Sunshine package, then switch. The stable repository's
+key was fetched in the same CI job, so the pin is ready:
+
+- `Cloudsmith Package (lizardbyte/stable) <support@cloudsmith.io>`,
+  RSA 3072, created 2024-07-08
+- Fingerprint `10BA 2B87 6CFD EE01 245A 2F2B 04C8 71E8 D308 324E`
+- It is a different key from the beta repository's: Cloudsmith creates one
+  key per repository.
+- Sources that agreed on 2026-12-04: the repository's `gpg.key`; the
+  `.repo` file Cloudsmith generates for Fedora 45, which names
+  `gpg.04C871E8D308324E.key`; and the live `repomd.xml`, whose signature
+  verified with that key alone. Check the fingerprint again, on
+  <https://cloudsmith.io/~lizardbyte/repos/stable/pub-keys/>, when you
+  switch.
+
+To switch: commit that key as `lizardbyte-stable.asc`, rename the `.repo`
+file and its sections to `lizardbyte-stable` with `stable` in the URLs, and
+replace the pin in `applications.sh`. The checks above apply unchanged.
+
 ## Checking the keys yourself
 
 On any Linux machine with `gpg`:
