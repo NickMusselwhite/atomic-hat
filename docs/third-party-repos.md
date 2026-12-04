@@ -59,6 +59,10 @@ For each of the two repositories, the build stops unless all of these hold:
 
 ## Where the fingerprints were checked
 
+Checked on 2026-12-03, when the pins were added. The automated checks ran in
+CI on [PR 53](https://github.com/NickMusselwhite/atomic-hat/pull/53); the
+Cloudsmith key page was checked by hand.
+
 **1Password** (`Code signing for 1Password <codesign@1password.com>`,
 RSA 4096, created 2017-05-18, expires 2032-05-16):
 
@@ -73,6 +77,8 @@ RSA 4096, created 2017-05-18, expires 2032-05-16):
 **LizardByte / Sunshine** (`Cloudsmith Package (lizardbyte/beta)
 <support@cloudsmith.io>`, RSA 3072, created 2024-07-08):
 
+- Cloudsmith's public key page for the repository, checked by hand:
+  <https://cloudsmith.io/~lizardbyte/repos/beta/pub-keys/>
 - Sunshine's install documentation sends users to LizardByte's Cloudsmith
   repository and Cloudsmith's setup script:
   <https://github.com/LizardByte/Sunshine/blob/master/docs/getting_started.md>
@@ -97,13 +103,10 @@ On any Linux machine with `gpg`:
 ```bash
 gpg --show-keys system_files/etc/pki/rpm-gpg/1password.asc \
                 system_files/etc/pki/rpm-gpg/lizardbyte-beta.asc
-bash tools/check-vendor-keys.sh   # compares the pins with the vendor sources
 ```
 
-`tools/check-vendor-keys.sh` also runs in CI
-([`vendor-keys.yml`](../.github/workflows/vendor-keys.yml)) on any pull
-request that touches these keys or pins, and every Monday, so a vendor key
-rotation shows up as a failed check before it breaks an image build.
+Compare the printed fingerprints with the table at the top of this page
+and with the vendor pages listed above.
 
 ## When a vendor rotates its key
 
@@ -114,7 +117,9 @@ key did not sign. To move to a new key:
 1. Get the new fingerprint from the sources above (for 1Password, the
    install guide's text is the most important one).
 2. Replace the key file and the pin in `applications.sh` in one commit.
-3. Let `vendor-keys.yml` confirm the new pin against the vendor sources.
+
+Nothing updates these keys automatically. A new key only arrives through a
+commit you review and merge.
 
 ## Comparison with Zoom
 
