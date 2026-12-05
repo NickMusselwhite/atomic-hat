@@ -162,3 +162,44 @@ grep -Eq '^ +use-sigstore-attachments: true$' /usr/share/containers/registries.d
     exit 1
 }
 echo 'PASS: policy.json requires a Cosign signature for ghcr.io/nickmusselwhite/atomic-hat'
+
+# Network defaults (docs/network-defaults.md). firewall-offline-cmd reads the
+# saved configuration without a running firewalld.
+default_zone="$(firewall-offline-cmd --get-default-zone)"
+if [[ "$default_zone" != atomic-hat ]]; then
+    echo "Default firewall zone is $default_zone, expected atomic-hat" >&2
+    exit 1
+fi
+# The exact list of what the zone lets in. If you change the zone file on
+# purpose, change this line in the same commit so the review shows both.
+# (firewall-offline-cmd prints the services sorted by name.)
+expected_services='atomic-hat-sunshine dhcpv6-client mdns steam-lan-transfer steam-streaming'
+zone_services="$(firewall-offline-cmd --zone=atomic-hat --list-services)"
+if [[ "$zone_services" != "$expected_services" ]]; then
+    echo "atomic-hat zone allows '$zone_services', expected '$expected_services'" >&2
+    exit 1
+fi
+# Nothing may be opened by bare port numbers, protocols or rules either.
+for listing in --list-ports --list-protocols --list-source-ports --list-rich-rules; do
+    if [[ -n "$(firewall-offline-cmd --zone=atomic-hat "$listing")" ]]; then
+        echo "atomic-hat zone has unexpected entries for $listing" >&2
+        exit 1
+    fi
+done
+# Sunshine's streaming ports only. Its web UI (TCP 47990) must not be here,
+# so the UI is reachable only from the PC itself.
+sunshine_ports="$(firewall-offline-cmd --service=atomic-hat-sunshine --get-ports | tr ' ' '\n' | sort | tr '\n' ' ')"
+if [[ "$sunshine_ports" != '47984/tcp 47989/tcp 47998-48000/udp 48010/tcp ' ]]; then
+    echo "atomic-hat-sunshine service has unexpected ports: $sunshine_ports" >&2
+    exit 1
+fi
+echo 'PASS: default firewall zone is atomic-hat and allows only Sunshine, Steam, mDNS and DHCPv6'
+
+# Root Podman's API socket must not be enabled in the image (40-atomic-hat.preset).
+if [[ -e /etc/systemd/system/sockets.target.wants/podman.socket ]]; then
+    echo 'podman.socket is enabled in the image' >&2
+    exit 1
+fi
+# And a fresh install must not turn it on at first boot.
+grep -qx 'disable podman.socket' /usr/lib/systemd/system-preset/40-atomic-hat.preset
+echo 'PASS: root podman.socket is not enabled'

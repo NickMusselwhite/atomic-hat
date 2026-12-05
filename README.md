@@ -143,6 +143,15 @@ describes exactly that digest. Cosign warns that the transparency log is
 skipped; that is expected. See [docs/sbom.md](docs/sbom.md) for what is in
 it, how CI makes and checks it, and why it is not in the public log.
 
+## Network defaults
+
+Incoming connections are refused except for Sunshine and Steam streaming
+(Fedora's default accepts every port from 1025 up). Sunshine's web UI is
+reachable only from the PC itself, and root Podman's API socket is off.
+All three are defaults you can change on the PC; see
+[docs/network-defaults.md](docs/network-defaults.md) for what is open, why,
+and the exact commands.
+
 ## Boot menu names
 
 Each deployment's boot menu entry is titled from `PRETTY_NAME` in the image's
@@ -245,9 +254,10 @@ while it runs, because each was verified only for the current release:
 | [`build_files/install-signature-policy.sh`](./build_files/install-signature-policy.sh) | Makes `bootc upgrade` require the Cosign signature ([docs](docs/image-signatures.md)) |
 | [`build_files/test-image-signing.sh`](./build_files/test-image-signing.sh) | Pull requests: checks a CI-style Cosign signature against the built image's policy ([docs](docs/image-signatures.md)) |
 | [`build_files/fetch-verified-sbom.sh`](./build_files/fetch-verified-sbom.sh) | Downloads a published image's SBOM after checking its signature ([docs](docs/sbom.md)) |
+| [`build_files/network-defaults.sh`](./build_files/network-defaults.sh) | Makes the locked-down `atomic-hat` firewall zone the default ([docs](docs/network-defaults.md)) |
 | [`build_files/set-boot-name.sh`](./build_files/set-boot-name.sh) | Names the boot menu entry after the build date and run number |
 | [`build_files/validate-final.sh`](./build_files/validate-final.sh) | Checks the finished image, before and after rechunking |
-| [`system_files/`](./system_files) | Files copied into the image: repo definitions, kernel arguments, tmpfiles |
+| [`system_files/`](./system_files) | Files copied into the image: repo definitions, kernel arguments, tmpfiles, the firewall zone and service presets |
 | [`.github/workflows/build.yml`](./.github/workflows/build.yml) | Daily and per-push build, checks, publish to GHCR and signing. Each step calls a script in `ci/` |
 | [`ci/`](./ci) | The workflow's steps as short, commented scripts: preflight checks, image checks, SBOM, push, sign, tag |
 | [`.github/workflows/lint.yml`](./.github/workflows/lint.yml), [`ci/lint.sh`](./ci/lint.sh) | Runs shellcheck, actionlint and zizmor on every pull request and push |

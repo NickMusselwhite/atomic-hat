@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ports Sunshine needs for streaming to Moonlight, with Sunshine's default
+  base port (47989). Used by the atomic-hat zone; see docs/network-defaults.md.
+
+  Sunshine computes every port from the base port (src/nvhttp.h, src/rtsp.h,
+  src/stream.h and src/confighttp.h in LizardByte/Sunshine):
+    base - 5  TCP 47984  HTTPS: pairing and app list for Moonlight
+    base      TCP 47989  HTTP: Moonlight's first contact and server info
+    base + 1  TCP 47990  web UI: deliberately NOT listed, so it stays local
+    base + 9  UDP 47998  video
+    base + 10 UDP 47999  control (input, keep-alive)
+    base + 11 UDP 48000  audio
+    base + 21 TCP 48010  RTSP: sets up each streaming session
+
+  If you change Sunshine's port setting, these numbers move with it. Then
+  override this file on the PC: copy it to /etc/firewalld/services/ (same
+  name), edit the ports, and reload firewalld (docs/network-defaults.md).
+
+  Named atomic-hat-sunshine, not sunshine, so it can never clash with a
+  definition a Sunshine package might ship in the future.
+-->
+<service>
+  <short>Sunshine streaming (Atomic Hat)</short>
+  <description>Game streaming from Sunshine to Moonlight clients. Does not include the Sunshine web UI (TCP 47990), which is reachable only from this PC.</description>
+  <port protocol="tcp" port="47984"/>
+  <port protocol="tcp" port="47989"/>
+  <port protocol="tcp" port="48010"/>
+  <port protocol="udp" port="47998-48000"/>
+</service>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Atomic Hat's default firewall zone. Explained in docs/network-defaults.md.
+
+  Incoming: refused, except for the services listed below. ("Refused" means
+    firewalld's default target: the packet is rejected, and ping still works.)
+  Outgoing: allowed. Replies to connections this PC opens are allowed too.
+
+  Fedora's own default (FedoraWorkstation) instead accepts every incoming
+  TCP and UDP port from 1025 to 65535.
+
+  build_files/network-defaults.sh makes this the default zone, and
+  build_files/validate-final.sh fails the build if the list below changes
+  without that check being updated too.
+
+  To change it on the PC, use firewall-cmd with its permanent option, which
+  stores the change in /etc so upgrades keep it. The exact commands are in
+  docs/network-defaults.md. (They are not written here because XML comments
+  cannot contain two dashes in a row.)
+-->
+<zone>
+  <short>Atomic Hat</short>
+  <description>Incoming connections are refused, except for Sunshine and Steam streaming, Steam LAN game transfers, mDNS and DHCPv6. Outgoing connections are allowed.</description>
+
+  <!-- Basic networking: lets the PC get an IPv6 address on networks that hand
+       them out with DHCPv6. Fedora's zones all include it. -->
+  <service name="dhcpv6-client"/>
+
+  <!-- Local name discovery (Avahi). Moonlight uses it to find the PC
+       automatically; without it you add the PC in Moonlight by IP address.
+       Also used to find printers and other ".local" devices. -->
+  <service name="mdns"/>
+
+  <!-- Sunshine game streaming to Moonlight. Defined in this image, in
+       /usr/lib/firewalld/services/atomic-hat-sunshine.xml. Deliberately does
+       NOT include the Sunshine web UI (port 47990), so the UI can only be
+       opened on the PC itself at https://localhost:47990. -->
+  <service name="atomic-hat-sunshine"/>
+
+  <!-- Steam Remote Play (stream games from this PC to another device).
+       Fedora's own definition: TCP 27036-27037, UDP 27031-27036 and 10400-10401. -->
+  <service name="steam-streaming"/>
+
+  <!-- Steam local network game transfer (copy installed games between PCs
+       instead of downloading). Fedora's own definition: TCP 27040,
+       UDP 27031-27036. -->
+  <service name="steam-lan-transfer"/>
+</zone>
