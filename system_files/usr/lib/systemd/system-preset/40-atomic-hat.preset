@@ -1,0 +1,12 @@
+# Atomic Hat service defaults. Explained in docs/network-defaults.md.
+#
+# Presets decide which services are enabled on a fresh install (systemd
+# applies them on first boot). A lower number wins, so this file is read
+# before Fedora's 90-default.preset.
+
+# Root Podman's API socket (/run/podman/podman.sock). It lets any program
+# that can reach the socket run root containers, and nothing in this image
+# uses it. Distrobox and normal `podman` commands do not need it.
+# To turn it on for this PC (kept across upgrades):
+#   sudo systemctl enable --now podman.socket
+disable podman.socket

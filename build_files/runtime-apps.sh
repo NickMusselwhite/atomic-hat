@@ -29,7 +29,12 @@ dnf5 install -y --setopt=install_weak_deps=False tmux
 # Desktop applications: Steam, 32-bit NVIDIA libraries, Zoom, 1Password,
 # Sunshine, virtualization tools and shell utilities, with their security checks.
 bash /ctx/applications.sh
-systemctl enable podman.socket
+
+# Firewall default: refuse incoming connections except Sunshine and Steam
+# streaming (docs/network-defaults.md). Root Podman's API socket is no longer
+# enabled here; system_files/usr/lib/systemd/system-preset/40-atomic-hat.preset
+# keeps it off by default.
+bash /ctx/network-defaults.sh
 
 # Functional codec checks; package and toolchain checks run in validate-final.sh.
 # Capture the full listing first so grep -q cannot SIGPIPE ffmpeg.
