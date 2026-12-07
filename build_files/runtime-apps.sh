@@ -26,8 +26,9 @@ fi
 
 dnf5 install -y --setopt=install_weak_deps=False tmux
 
-# Desktop applications: Steam, 32-bit NVIDIA libraries, Zoom, 1Password,
-# Sunshine, virtualization tools and shell utilities, with their security checks.
+# Desktop applications: Steam, 32-bit NVIDIA libraries, 1Password, Sunshine,
+# virtualization tools and shell utilities, with their security checks.
+# (Zoom is a Flatpak installed on the PC; see docs/zoom-flatpak.md.)
 bash /ctx/applications.sh
 
 # Firewall default: refuse incoming connections except Sunshine and Steam

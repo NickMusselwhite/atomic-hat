@@ -1,0 +1,18 @@
+# Install and update the Zoom Flatpak only from Zoom's own download server.
+# Explained in docs/zoom-flatpak.md; the script says what each step checks.
+# Started by atomic-hat-zoom-guard.timer. To run it now:
+#   sudo systemctl start atomic-hat-zoom-guard.service
+#   journalctl -u atomic-hat-zoom-guard
+[Unit]
+Description=Atomic Hat: install or update Zoom (Flatpak) if it still downloads from cdn.zoom.us
+Documentation=https://github.com/NickMusselwhite/atomic-hat/blob/main/docs/zoom-flatpak.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/atomic-hat/zoom-flatpak-guard.sh
+# A private /tmp for the downloads. Kept deliberately short otherwise: the
+# script runs `flatpak install`, which starts Zoom's unpack step in a
+# bubblewrap sandbox, and stricter systemd sandboxing can break that.
+PrivateTmp=yes

@@ -79,9 +79,10 @@ required_packages=(
     xorg-x11-drv-nvidia xorg-x11-drv-nvidia-cuda
     xorg-x11-drv-nvidia-power xorg-x11-drv-nvidia-libs.i686
     ffmpeg ffmpeg-libs mesa-va-drivers-freeworld mesa-vulkan-drivers-freeworld
-    steam steam-devices gamemode mangohud chromium zoom 1password
+    steam steam-devices gamemode mangohud chromium 1password
     distrobox libva-nvidia-driver libva-utils fuse fuse-libs
     fish fastfetch btop inxi meld ripgrep micro gamescope tmux
+    flatpak ostree libnotify
     qemu-kvm libvirt-daemon-kvm libvirt-client
     virt-manager virt-viewer virt-install edk2-ovmf swtpm
     passt virtiofsd freerdp Sunshine
@@ -203,3 +204,29 @@ fi
 # And a fresh install must not turn it on at first boot.
 grep -qx 'disable podman.socket' /usr/lib/systemd/system-preset/40-atomic-hat.preset
 echo 'PASS: root podman.socket is not enabled'
+
+# Zoom comes from Flathub through the Zoom guard (docs/zoom-flatpak.md), not
+# as an RPM. Check the guard is in place and switched on for every PC: the
+# timer and the two user units are enabled by links shipped in /usr.
+if rpm -q zoom >/dev/null 2>&1; then
+    echo 'The Zoom RPM is installed; Zoom should come from the Zoom guard' >&2
+    exit 1
+fi
+for script in /usr/libexec/atomic-hat/zoom-flatpak-guard.sh \
+              /usr/libexec/atomic-hat/zoom-flatpak-guard-notify.sh; do
+    test -f "$script" && test -x "$script"
+    bash -n "$script"
+done
+for link in \
+    /usr/lib/systemd/system/timers.target.wants/atomic-hat-zoom-guard.timer \
+    /usr/lib/systemd/user/graphical-session.target.wants/atomic-hat-zoom-guard-notify.service \
+    /usr/lib/systemd/user/graphical-session.target.wants/atomic-hat-zoom-guard-notify.path; do
+    test -L "$link" && test -f "$link" || {
+        echo "Zoom guard unit is not enabled: $link" >&2
+        exit 1
+    }
+done
+test -f /usr/lib/systemd/system/atomic-hat-zoom-guard.service
+grep -qx 'Url=https://dl.flathub.org/repo/' /usr/share/flatpak/remotes.d/flathub.flatpakrepo
+command -v notify-send >/dev/null
+echo 'PASS: Zoom guard is installed and enabled; the Zoom RPM is absent'
