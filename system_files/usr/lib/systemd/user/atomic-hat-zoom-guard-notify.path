@@ -1,0 +1,14 @@
+# Start atomic-hat-zoom-guard-notify.service whenever the Zoom guard writes
+# its status file, so a hold is shown straight away, not only at next login.
+[Unit]
+Description=Atomic Hat: watch the Zoom guard's status
+Documentation=https://github.com/NickMusselwhite/atomic-hat/blob/main/docs/zoom-flatpak.md
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Path]
+PathChanged=/var/lib/atomic-hat/zoom-guard/status
+Unit=atomic-hat-zoom-guard-notify.service
+
+[Install]
+WantedBy=graphical-session.target

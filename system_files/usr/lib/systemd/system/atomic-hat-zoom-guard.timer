@@ -1,0 +1,15 @@
+# Run the Zoom guard 5 minutes after boot and then once a day. Enabled by the
+# image itself (the link in timers.target.wants/), so it is on for new
+# installs and for PCs that switch to Atomic Hat. Explained in docs/zoom-flatpak.md.
+[Unit]
+Description=Atomic Hat: daily Zoom Flatpak check
+Documentation=https://github.com/NickMusselwhite/atomic-hat/blob/main/docs/zoom-flatpak.md
+
+[Timer]
+OnBootSec=5min
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

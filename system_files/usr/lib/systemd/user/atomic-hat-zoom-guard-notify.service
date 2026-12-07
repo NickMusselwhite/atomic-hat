@@ -1,0 +1,15 @@
+# Desktop notification when the Zoom guard has held Zoom back.
+# Runs at every login and whenever the guard's status changes
+# (atomic-hat-zoom-guard-notify.path). Explained in docs/zoom-flatpak.md.
+[Unit]
+Description=Atomic Hat: warn if a Zoom update was held back
+Documentation=https://github.com/NickMusselwhite/atomic-hat/blob/main/docs/zoom-flatpak.md
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/atomic-hat/zoom-flatpak-guard-notify.sh
+
+[Install]
+WantedBy=graphical-session.target

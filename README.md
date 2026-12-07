@@ -257,6 +257,7 @@ while it runs, because each was verified only for the current release:
 | [`build_files/network-defaults.sh`](./build_files/network-defaults.sh) | Makes the locked-down `atomic-hat` firewall zone the default ([docs](docs/network-defaults.md)) |
 | [`build_files/set-boot-name.sh`](./build_files/set-boot-name.sh) | Names the boot menu entry after the build date and run number |
 | [`build_files/validate-final.sh`](./build_files/validate-final.sh) | Checks the finished image, before and after rechunking |
+| [`system_files/usr/libexec/atomic-hat/zoom-flatpak-guard.sh`](./system_files/usr/libexec/atomic-hat/zoom-flatpak-guard.sh) | Installs and updates the Zoom Flatpak only if it downloads from cdn.zoom.us; daily GitHub check in [`zoom-flathub.yml`](./.github/workflows/zoom-flathub.yml) ([docs](docs/zoom-flatpak.md)) |
 | [`system_files/`](./system_files) | Files copied into the image: repo definitions, kernel arguments, tmpfiles, the firewall zone and service presets |
 | [`.github/workflows/build.yml`](./.github/workflows/build.yml) | Daily and per-push build, checks, publish to GHCR and signing. Each step calls a script in `ci/` |
 | [`ci/`](./ci) | The workflow's steps as short, commented scripts: preflight checks, image checks, SBOM, push, sign, tag |

@@ -1,0 +1,48 @@
+---
+# Early warning for the Zoom Flatpak (docs/zoom-flatpak.md): once a day, check
+# Flathub's Zoom recipe for a download that is not from cdn.zoom.us, a changed
+# update source, or changed sandbox permissions. A failed run is GitHub's
+# usual "workflow failed" email. All checks are in ci/check-zoom-flathub.sh.
+#
+# The protection itself is on the PC (atomic-hat-zoom-guard.service); this
+# only tells you sooner. It also runs on pull requests that touch the guard
+# or this check, and tests the guard's URL checks (ci/test-zoom-guard.sh).
+name: Zoom on Flathub
+
+on:
+  schedule:
+    - cron: '35 9 * * *'  # 9:35am UTC every day, before the image build
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'ci/check-zoom-flathub.sh'
+      - 'ci/test-zoom-guard.sh'
+      - 'system_files/usr/libexec/atomic-hat/zoom-flatpak-guard.sh'
+      - '.github/workflows/zoom-flathub.yml'
+  workflow_dispatch:
+
+# Nothing in this workflow writes anywhere.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check Flathub's Zoom manifest
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read  # check out the repository
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false  # nothing below runs git with the token
+
+      - name: Test the guard's URL checks
+        run: bash ci/test-zoom-guard.sh
+
+      - name: Check Flathub's Zoom manifest
+        run: bash ci/check-zoom-flathub.sh

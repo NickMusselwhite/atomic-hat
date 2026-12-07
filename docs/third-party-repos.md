@@ -28,7 +28,7 @@ For each of the two repositories, the build stops unless all of these hold:
 3. **DNF verifies every package and the repository metadata** with that key,
    because of the settings in step 2.
 4. **The installed package was signed by the pinned key**, and not by some
-   other key the image trusts (Fedora's, RPM Fusion's, Zoom's). An unsigned
+   other key the image trusts (Fedora's, RPM Fusion's). An unsigned
    package also fails here.
 
 ### Why each step
@@ -167,10 +167,8 @@ key did not sign. To move to a new key:
 Nothing updates these keys automatically. A new key only arrives through a
 commit you review and merge.
 
-## Comparison with Zoom
+## Zoom
 
-Zoom's RPM is installed by URL in `applications.sh`. Its key is downloaded at
-build time and its fingerprint is pinned (`84C3 65D6 CC9A 4886 CA92 6BCC 4F21
-9739 9706 AC24`), so a substituted key fails the build. It differs from the
-pattern above in two ways: the key is not committed, and `rpm -K` checks the
-package against every key in the image rather than the Zoom key alone.
+Zoom is no longer an RPM. It is the Flathub Flatpak, installed and updated on
+the PC by a guard that checks where it downloads Zoom from; see
+[zoom-flatpak.md](zoom-flatpak.md).
