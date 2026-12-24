@@ -5,4 +5,4 @@
 # It is a Containerfile only so that Dependabot (.github/dependabot.yml,
 # "docker" ecosystem) can see it and propose updates, tag and digest together.
 # The digest names exactly one image; a tag alone could be repointed.
-FROM docker.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a
+FROM docker.io/anchore/syft:v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
